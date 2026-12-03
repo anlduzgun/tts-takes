@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -77,23 +78,50 @@ def run_engine(project, engine, jobs, log=print):
     os.remove(path)
 
 
+def resolve_ref(project, settings):
+    """The settings an engine gets (a reference clip as an absolute path) and, if the clip still has to be made from a
+    Kokoro voice, the job that makes it."""
+    settings = dict(settings)
+    ref = settings.get('ref')
+    if not ref:
+        return settings, None
+    if ref.startswith('kokoro:'):
+        f, voice, speed = ref_file(project, ref)
+        settings['ref'] = f
+        if os.path.exists(f):
+            return settings, None
+        return settings, {'text': REF_TEXT, 'settings': {**engine_class('kokoro').settings, 'voice': voice, 'speed': speed},
+                          'seed': 0, 'out': f, 'label': f'reference clip {voice} at speed {speed:g}'}
+    settings['ref'] = project.path(ref)
+    if not os.path.exists(settings['ref']):
+        raise SystemExit(f'reference clip not found: {ref}')
+    return settings, None
+
+
+def _job(project, line, variant, take, engine, settings, seed, text=None, phonemes=None, emphasis=None, by='config',
+         note='', parent=None):
+    """One generation job, carrying everything needed to record what was made."""
+    from .project import spoken
+    src = text if text is not None else line['text']
+    say = spoken(src, project.pronounce)
+    marks = [spoken(m, project.pronounce) for m in re.findall(r'\[\[(.+?)\]\]', src)]
+    eng_settings, ref_job = resolve_ref(project, settings)
+    job = {'text': say, 'settings': eng_settings, 'seed': int(seed), 'out': project.file('audio', line['id'], variant + '.wav'),
+           'label': f'{line["id"]} {variant}', 'phonemes': phonemes or None, 'emphasis': emphasis or {},
+           'mark': ' '.join(marks) if marks else None,
+           'meta': {'line': line['id'], 'variant': variant, 'take': take, 'engine': engine, 'settings': settings,
+                    'seed': int(seed), 'text': say, 'source_text': src, 'phonemes': phonemes or None,
+                    'emphasis': emphasis or {}, 'by': by, 'origin': note, 'parent': parent}}
+    return job, ref_job
+
+
 def plan(project, line_ids=None, take_names=None, force=False):
-    """Jobs per engine for every (line, take) without a file yet."""
+    """Jobs per engine for every (line, take) of the config without a file yet."""
     state = project.load('takes.json', {})
-    per = {}
-    refs = {}
+    per, refs = {}, {}
     for tname, t in project.takes.items():
         if take_names and tname not in take_names:
             continue
-        settings = dict(t['settings'])
-        if settings.get('ref', '') and settings['ref'].startswith('kokoro:'):
-            f, voice, speed = ref_file(project, settings['ref'])
-            if not os.path.exists(f):
-                refs[f] = {'text': REF_TEXT, 'settings': {**engine_class('kokoro').settings, 'voice': voice, 'speed': speed},
-                           'seed': 0, 'out': f, 'label': f'reference clip {voice} at speed {speed:g}'}
-            settings['ref'] = f
-        if settings.get('ref') and not settings['ref'].startswith('kokoro:') and not os.path.exists(settings['ref']) and settings['ref'] not in refs:
-            raise SystemExit(f'take "{tname}": reference clip not found: {settings["ref"]}')
         for l in project.lines:
             if line_ids and l['id'] not in line_ids:
                 continue
@@ -101,9 +129,11 @@ def plan(project, line_ids=None, take_names=None, force=False):
             out = project.file('audio', l['id'], tname + '.wav')
             if have and os.path.exists(out) and not force and have.get('text') == l['spoken']:
                 continue
-            per.setdefault(t['engine'], []).append({'text': l['spoken'], 'settings': settings, 'seed': t['seed'] + _n(l['id']),
-                                                    'out': out, 'label': f'{l["id"]} {tname}', 'line': l['id'], 'take': tname,
-                                                    'variant': tname})
+            job, ref_job = _job(project, l, tname, tname, t['engine'], t['settings'], t['seed'] + _n(l['id']),
+                                emphasis=t.get('emphasis'), note=t.get('note', ''))
+            if ref_job:
+                refs[ref_job['out']] = ref_job
+            per.setdefault(t['engine'], []).append(job)
     return refs, per
 
 
@@ -113,55 +143,150 @@ def _n(lid):
 
 
 def record(project, jobs):
-    state = project.load('takes.json', {})
-    for j in jobs:
-        if not os.path.exists(j['out']):
-            continue
-        m = measure(j['out'])
-        state.setdefault(j['line'], {})[j['variant']] = {
-            'take': j['take'], 'file': os.path.relpath(j['out'], project.out), 'seed': j['seed'], 'text': j['text'],
-            'created': time.strftime('%Y-%m-%d %H:%M:%S'), **m}
-    project.save('takes.json', state)
+    def apply(state):
+        for j in jobs:
+            if not os.path.exists(j['out']):
+                continue
+            m = j['meta']
+            state.setdefault(m['line'], {})[m['variant']] = {
+                **{k: v for k, v in m.items() if k not in ('line', 'variant')},
+                'file': os.path.relpath(j['out'], project.out), 'created': time.strftime('%Y-%m-%d %H:%M:%S'),
+                **measure(j['out'])}
+    project.update('takes.json', {}, apply)
+
+
+class _Busy:
+    """Leaves a note while generating, so the page can show that something (for example Claude) is making takes."""
+    def __init__(self, project, by, labels):
+        self.path, self.info = project.file('.busy.json'), {'by': by, 'what': labels, 'since': time.strftime('%H:%M:%S')}
+
+    def __enter__(self):
+        with open(self.path, 'w') as f:
+            json.dump(self.info, f)
+
+    def __exit__(self, *a):
+        try:
+            os.remove(self.path)
+        except FileNotFoundError:
+            pass
+
+
+class _GenLock:
+    """One generation at a time across processes (page, Claude, terminal): two big models at once can exhaust memory."""
+    def __init__(self, project):
+        self.path = project.file('.generating')
+
+    def __enter__(self):
+        import fcntl
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        self.f = open(self.path, 'w')
+        fcntl.flock(self.f, fcntl.LOCK_EX)
+
+    def __exit__(self, *a):
+        self.f.close()
+
+
+def _run(project, refs, per, log, by='config'):
+    with _GenLock(project), _Busy(project, by, [j['label'] for js in per.values() for j in js]):
+        if refs:
+            run_engine(project, 'kokoro', list(refs.values()), log)
+        for engine in sorted(per, key=lambda e: e != 'kokoro'):
+            jobs = per[engine]
+            try:
+                run_engine(project, engine, jobs, log)
+            finally:
+                record(project, jobs)
 
 
 def generate(project, line_ids=None, take_names=None, force=False, log=print):
     refs, per = plan(project, line_ids, take_names, force)
-    if refs:
-        run_engine(project, 'kokoro', list(refs.values()), log)
     total = sum(len(v) for v in per.values())
     if not total:
         log('nothing to generate: every line has every take (use --force to make them again)')
-    # one engine at a time: two big models at once can exhaust memory
-    for engine in sorted(per, key=lambda e: e != 'kokoro'):
-        jobs = per[engine]
-        try:
-            run_engine(project, engine, jobs, log)
-        finally:
-            record(project, jobs)
+        return 0
+    _run(project, refs, per, log)
     return total
 
 
-def reroll(project, line_id, variant, log=print):
-    """Another take of one line with the same settings and a new seed, kept next to the others as TAKE~2, TAKE~3, ..."""
-    take = variant.split('~')[0]
-    t = project.takes.get(take)
-    line = next((l for l in project.lines if l['id'] == line_id), None)
-    if not t or not line:
-        raise SystemExit(f'no take "{take}" or no line "{line_id}"')
-    if engine_class(t['engine']).deterministic:
-        raise SystemExit(f'{t["engine"]} reads a line the same way every time; change the take\'s settings instead of re-rolling')
+def ensure_measured(project):
+    """Takes made by an older version lack some measurements; add them (once)."""
     state = project.load('takes.json', {})
+    todo = [(l, v) for l, vs in state.items() for v, f in vs.items() if 'pauses' not in f and os.path.exists(project.file(f['file']))]
+    if not todo:
+        return
+
+    def apply(st):
+        for l, v in todo:
+            if v in st.get(l, {}):
+                st[l][v].update(measure(project.file(st[l][v]['file'])))
+    project.update('takes.json', {}, apply)
+
+
+def variant_info(project, line_id, name):
+    """What a variant (or a take of the config) was made with."""
+    rec = project.load('takes.json', {}).get(line_id, {}).get(name)
+    take = (rec or {}).get('take') or name.split('~')[0]
+    t = project.takes.get(take)
+    if rec and rec.get('engine'):
+        return {'take': take, 'engine': rec['engine'], 'settings': dict(rec['settings']), 'seed': rec['seed'],
+                'source_text': rec.get('source_text'), 'phonemes': rec.get('phonemes'), 'emphasis': dict(rec.get('emphasis') or {})}
+    if t:
+        return {'take': take, 'engine': t['engine'], 'settings': dict(t['settings']), 'seed': t['seed'] + _n(line_id),
+                'source_text': None, 'phonemes': None, 'emphasis': dict(t.get('emphasis') or {})}
+    raise SystemExit(f'no take or variant "{name}" for line "{line_id}"')
+
+
+def make_variant(project, line_id, base, settings=None, text=None, phonemes=None, emphasis=None, seed=None,
+                 by='page', note='', engine=None, log=print):
+    """A new take of one line, starting from `base` (a take or an earlier variant) with some things changed.
+    It is kept next to the others as TAKE~2, TAKE~3, ...  With nothing changed it is a re-roll with a new seed."""
+    line = project.line(line_id)
+    info = variant_info(project, line_id, base)
+    eng = engine or info['engine']
+    cls = engine_class(eng)
+    new = dict(info['settings']) if eng == info['engine'] else dict(cls.settings)
+    unknown = set(settings or {}) - set(cls.settings)
+    if unknown:
+        raise SystemExit(f'{eng} has no setting {", ".join(sorted(unknown))} (it has: {", ".join(cls.settings)})')
+    new.update(settings or {})
+    if phonemes and not cls.phonemes:
+        raise SystemExit(f'{eng} cannot read phonemes')
+    src = text if text is not None else (info['source_text'] or line['text'])
+    ph = phonemes if phonemes is not None else (info['phonemes'] if text is None else None)
+    emph = {**info['emphasis'], **(emphasis or {})}
+    if seed is None:
+        seed = info['seed'] if cls.deterministic else random.randrange(1, 2 ** 31)
+    unchanged = (eng == info['engine'] and new == info['settings'] and src == (info['source_text'] or line['text'])
+                 and ph == info['phonemes'] and emph == info['emphasis'])
+    if unchanged and cls.deterministic:
+        raise SystemExit(f'{eng} reads a line the same way every time; change a setting, the text or the emphasis')
+    state = project.load('takes.json', {}).get(line_id, {})
+    take = info['take']
     k = 2
-    while f'{take}~{k}' in state.get(line_id, {}) or os.path.exists(project.file('audio', line_id, f'{take}~{k}.wav')):
+    while f'{take}~{k}' in state or os.path.exists(project.file('audio', line_id, f'{take}~{k}.wav')):
         k += 1
-    settings = dict(t['settings'])
-    if settings.get('ref', '') and settings['ref'].startswith('kokoro:'):
-        settings['ref'] = ref_file(project, settings['ref'])[0]
     v = f'{take}~{k}'
-    job = {'text': line['spoken'], 'settings': settings, 'seed': t['seed'] + _n(line_id) + 1000 * (k - 1),
-           'out': project.file('audio', line_id, v + '.wav'), 'label': f'{line_id} {v}', 'line': line_id, 'take': take, 'variant': v}
-    try:
-        run_engine(project, t['engine'], [job], log)
-    finally:
-        record(project, [job])
+    job, ref_job = _job(project, line, v, take, eng, new, seed, text=src, phonemes=ph, emphasis=emph, by=by, note=note, parent=base)
+    _run(project, {ref_job['out']: ref_job} if ref_job else {}, {eng: [job]}, log, by)
+    if not os.path.exists(job['out']):
+        raise SystemExit('generation produced no file')
     return v
+
+
+def reroll(project, line_id, variant, log=print):
+    """One more take like `variant` with a new seed."""
+    return make_variant(project, line_id, variant, log=log)
+
+
+def phonemize(project, engine, settings, text):
+    """The engine's phonemes for a text (run in the engine's environment)."""
+    from .project import spoken
+    cls = engine_class(engine)
+    if not cls.phonemes:
+        raise SystemExit(f'{engine} does not work with phonemes')
+    opts = {k: v for k, v in project.engine_opts.get(engine, {}).items() if k != 'python'}
+    out = subprocess.run([engine_python(project, engine), '-m', 'tts_takes.worker', '--phonemize', engine, json.dumps(opts),
+                          json.dumps(settings or {}), spoken(text, project.pronounce)], capture_output=True, text=True)
+    if out.returncode != 0:
+        raise SystemExit(out.stderr.strip().splitlines()[-1] if out.stderr.strip() else 'phonemizing failed')
+    return json.loads(out.stdout.strip().splitlines()[-1])['phonemes']

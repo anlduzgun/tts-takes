@@ -8,9 +8,12 @@ reliable fix is the one a voice director uses: record a few takes and choose by 
 
 - **generate** every line with every take you define: different engines (Kokoro, Chatterbox; others can be added),
   voices or reference clips, `speed`, `exaggeration`, `cfg`, seeds;
-- **listen** on a local page: the takes of a line next to each other, with waveform, length, loudness, keyboard
-  shortcuts, level-matched playback (so the louder take does not win just for being louder), notes, and an
-  *Again* button that makes one more take of a line with a new seed;
+- **listen** on a local page: the takes of a line next to each other, with waveform, length, loudness, pitch, keyboard
+  shortcuts, level-matched playback (so the louder take does not win just for being louder), and notes;
+- **tweak** any take on the page: move a slider, change the voice, the text, the phonemes or the emphasis of a word,
+  and get a new take next to the old one to compare;
+- **work with Claude Code** (or another MCP client): write to it on the page ("line 3 rushes the end"), and it reads
+  your messages and the takes' measurements, makes new takes with changed settings, and answers on the page;
 - **export** the chosen takes as `<id>.wav` plus `manifest.json` with each file's duration and the gain that brings
   it to a common loudness.
 
@@ -58,7 +61,8 @@ The example asks for two Kokoro and three Chatterbox takes of each line. If you 
 Chatterbox about seven.
 
 On the page: `↓`/`↑` move between lines, `1`…`9` play a take, `Enter` picks the selected take and moves on, `a` plays
-all takes of a line in turn, `n` adds a note, `r` makes one more take, `?` shows all keys. Then:
+all takes of a line in turn, `t` tweaks a take, `c` writes to Claude, `n` adds a note, `r` makes one more take with a
+new seed, `?` shows all keys. Then:
 
 ```bash
 tts-takes export          # → takes/export/open.wav, 02.wav, … and manifest.json  (or press "Export picks")
@@ -108,7 +112,7 @@ seeds = [7, 107]           # one take per seed
 
 | Engine | Settings | Notes |
 |---|---|---|
-| `kokoro` | `voice`, `speed`, `lang` | 82 M parameters, fast even on a CPU, 54 voices in nine languages (the first letter of a voice is its language: `a` American, `b` British English, …). No seed: the same settings give the same reading every time, so there is no *Again*; vary `voice` or `speed` instead. |
+| `kokoro` | `voice`, `speed`, `sentence_pause`, `clause_pause`, `lang` | 82 M parameters, fast even on a CPU, 54 voices in nine languages (the first letter of a voice is its language: `a` American, `b` British English, …). Voices can be blended: `voice = "am_onyx:0.7+am_adam:0.3"`. No seed: the same settings give the same reading every time, so there is no *Again*; vary the settings instead. Gives the timing of every sound, so it supports `emphasis` (below) and can read phonemes. |
 | `chatterbox` | `ref`, `exaggeration`, `cfg`, `temperature`, `deepen`, seeds | 500 M parameters, English. More natural rhythm. Speaks in its built-in voice or in the voice of `ref`, a ~10 s clip. Uses CUDA or Apple `mps` when available. |
 
 Other settings: `title`, `script`, `out` (folder for everything generated), `target_lufs` (default −18), and
@@ -122,11 +126,58 @@ Tips that came from using this on real narration:
 - Run one large model at a time: two Chatterbox processes can fill 16 GB of memory.
 - Don't speed a take up to fit a slot; pick a shorter take or shorten the line.
 
+## Tweaking a take
+
+![The tweak panel: settings, text and emphasis of one take](docs/tweak.jpg)
+
+Press **Tweak** on a take (or `t`). The side panel shows everything the take was made with: engine, voice or reference
+clip, each setting as a slider with a line on what it does, the seed, and the text. Change anything and press **Make
+take**: the new take appears next to the others as `TAKE~2`, `TAKE~3`, … with what changed written on its card. The
+original stays, so you can compare them with the number keys.
+
+**Emphasis.** No engine here can simply be told "stress this word". What you can do, from most to least predictable:
+
+| | Kokoro | Chatterbox |
+|---|---|---|
+| Rewrite: the word last in its sentence, a shorter sentence | yes | yes |
+| A comma or dash before the word (buttons on the panel) | yes | yes |
+| **Raise the `[[marked]]` words** by 0–9 dB after generating | yes, exact: uses Kokoro's timing of every sound | – |
+| **A beat of silence** (0–700 ms) right before them | yes, exact | – |
+| Edit the **phonemes** (IPA): `ˈ` main stress, `ˌ` secondary, `ː` longer | yes; effects are real but hard to predict, so listen | – |
+| CAPITALS, a higher `exaggeration`, another seed | – | yes, unpredictable |
+
+In the config a take can carry emphasis for all its lines: `emphasis = { gain_db = 3, pause_ms = 150 }`.
+
+## Working with Claude Code
+
+`tts-takes mcp` is an [MCP](https://modelcontextprotocol.io) server. Connect it once per narration project, from that
+project's folder:
+
+```bash
+claude mcp add tts-takes --scope project -- /path/to/tts-takes/.venv-kokoro/bin/tts-takes mcp "$PWD/tts-takes.toml"
+```
+
+(`--scope project` writes `.mcp.json` in the folder, so the connection belongs to this narration only.) Start Claude
+Code there next to `tts-takes listen`. Then:
+
+1. On the page, write to Claude about a line or a take (**Message Claude**, or `c` on a take). Messages are kept in
+   `takes/messages.json`.
+2. In Claude Code, say something like *"look at my tts-takes messages"*.
+3. Claude reads your messages and the takes' measurements (duration, loudness, pauses inside the line, rough pitch and
+   pitch spread), makes new takes with changed settings, text, phonemes or emphasis, and answers on the page. New takes
+   appear on the page by themselves, marked *Claude*, with its reason on the card.
+
+![Claude's new takes and its answer on the page](docs/claude.jpg)
+
+Claude cannot hear. It works from your words and from measurements, and it says so; you stay the judge. It does not
+pick takes unless you ask. The tools it gets: `overview`, `get_messages`, `reply`, `make_take`, `pick`, `note`,
+`phonemize`, `engine_guide`. Any other MCP client can use the same server.
+
 ## The manifest
 
 ```json
 {
- "generator": "tts-takes 0.1.0",
+ "generator": "tts-takes 0.2.0",
  "target_lufs": -18.0,
  "gain_applied": false,
  "lines": {
@@ -139,12 +190,16 @@ Tips that came from using this on real narration:
 
 `dur` is in seconds. `gain` is the linear factor that brings the line to `target_lufs` (integrated loudness, ITU-R
 BS.1770) without its peak going above −1 dBFS; multiply by it when you play the file. With `--apply-gain` the files are
-written already levelled and `gain` is 1. `text` is the line as written in the script, `[[marks]]` included. A take's `note` is included when you wrote one.
+written already levelled and `gain` is 1. `text` is the line as written in the script, `[[marks]]` included. A take
+made from changed text also has `spoken_text`, and `phonemes` and `emphasis` when it used them. A take's `note` is
+included when you wrote one.
 
 ## Adding an engine
 
-An engine is a small class: `load()` once, then `synth(text, settings, seed)` returns a mono float32 array and a sample
-rate. See [`src/tts_takes/engines/kokoro.py`](src/tts_takes/engines/kokoro.py) (about 60 lines). Register it in
+An engine is a small class: `load()` once, then `synth(text, settings, seed, phonemes=None)` returns a mono float32
+array and a sample rate (and, if the engine can, the timing of every phoneme, which turns on emphasis). Its `controls`
+describe each setting for the page's sliders and for Claude. See
+[`src/tts_takes/engines/kokoro.py`](src/tts_takes/engines/kokoro.py) (about 100 lines). Register it in
 `ENGINES` in [`engines/__init__.py`](src/tts_takes/engines/__init__.py), or name it in a take as
 `engine = "mypackage.module:MyEngine"`. Each engine runs in its own process, so it may live in its own environment.
 

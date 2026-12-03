@@ -8,6 +8,7 @@
   tts-takes status [CONFIG]               lines, takes and picks so far
   tts-takes voices                        the built-in Kokoro voices
   tts-takes watermark FILE...             check files for Chatterbox's Perth watermark
+  tts-takes mcp CONFIG                    MCP server for Claude Code (see the README)
 
 CONFIG defaults to tts-takes.toml in the current folder.
 """
@@ -101,6 +102,11 @@ def cmd_watermark(a):
     print('1.00 = watermark found (AI-generated), 0.00 = none found.')
 
 
+def cmd_mcp(a):
+    from .mcp import serve
+    serve(os.path.abspath(a.config))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='tts-takes', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -147,8 +153,12 @@ def main(argv=None):
     s.add_argument('files', nargs='+')
     s.set_defaults(fn=cmd_watermark)
 
+    s = sub.add_parser('mcp', help='MCP server (stdio) so Claude Code can work on the project with you')
+    s.add_argument('config', **cfg)
+    s.set_defaults(fn=cmd_mcp)
+
     a = ap.parse_args(argv)
-    if hasattr(sys.stdout, 'reconfigure'):
+    if a.cmd != 'mcp' and hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(line_buffering=True)  # progress shows up in order even when piped to a file
     a.fn(a)
 

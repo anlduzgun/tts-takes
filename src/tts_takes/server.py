@@ -1,4 +1,5 @@
 """The local listening page: a small HTTP server on 127.0.0.1 that serves the page, the audio and a JSON API."""
+import glob
 import json
 import mimetypes
 import os
@@ -8,48 +9,69 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
-from .engines import engine_class
+from . import messages
+from .engines import ENGINES, engine_class
 from .export import export
-from .generate import reroll
+from .generate import ensure_measured, make_variant, phonemize
 from .project import Project
 
 PAGE = resources.files('tts_takes').joinpath('page.html')
 
 
+def engines_info(project):
+    out = {}
+    for name in ENGINES:
+        c = engine_class(name)
+        info = {'settings': c.settings, 'controls': c.controls, 'deterministic': c.deterministic, 'timed': c.timed,
+                'phonemes': c.phonemes}
+        if name == 'kokoro':
+            info['voices'] = c(project.engine_opts.get('kokoro', {})).list_voices()
+        out[name] = info
+    return out
+
+
+def ref_choices(project):
+    """Reference clips on offer: ones made from Kokoro voices, and .wav files in the project folder or its refs/."""
+    out = [''] + sorted('kokoro:' + os.path.basename(f)[:-4] for f in glob.glob(project.file('refs', '*@*.wav')))
+    for pat in ('*.wav', os.path.join('refs', '*.wav')):
+        out += sorted(os.path.relpath(f, project.root) for f in glob.glob(os.path.join(project.root, pat)))
+    for t in project.takes.values():
+        r = t['settings'].get('ref')
+        if r and r not in out:
+            out.append(r)
+    return out
+
+
 class State:
     def __init__(self, config_path):
         self.config_path = config_path
+        self.jobs = []          # {'id', 'line', 'base', 'status', 'message', 'result'}
         self.lock = threading.Lock()
-        self.jobs = []          # {'line', 'variant', 'status', 'message'}
-        self.queue_lock = threading.Lock()   # one generation at a time
 
     def project(self):
         return Project(self.config_path)  # re-read, so edits to the script or config show on reload
 
     def snapshot(self):
         p = self.project()
-        takes = p.load('takes.json', {})
-        return {'title': p.cfg.get('title') or os.path.basename(p.root), 'target_lufs': p.target_lufs,
-                'lines': p.lines, 'takes': {k: {'engine': v['engine'], 'settings': {s: (os.path.basename(x) if s == 'ref' and x else x)
-                                                                                     for s, x in v['settings'].items()},
-                                                 'seed': v['seed'], 'note': v['note']} for k, v in p.takes.items()},
-                'deterministic': {k: engine_class(v['engine']).deterministic for k, v in p.takes.items()},
-                'files': takes, 'picks': p.load('picks.json', {}), 'notes': p.load('notes.json', {}), 'jobs': self.jobs[-20:]}
+        ensure_measured(p)
+        return {'title': p.cfg.get('title') or os.path.basename(p.root), 'target_lufs': p.target_lufs, 'version': p.version(),
+                'lines': p.lines, 'takes': p.takes, 'engines': engines_info(p), 'refs': ref_choices(p),
+                'files': p.load('takes.json', {}), 'picks': p.load('picks.json', {}), 'notes': p.load('notes.json', {}),
+                'messages': messages.all_messages(p), 'jobs': self.jobs[-30:]}
 
-    def reroll(self, line, variant):
-        job = {'line': line, 'variant': variant, 'status': 'queued', 'message': ''}
+    def start(self, line, base, **kw):
+        job = {'id': len(self.jobs) + 1, 'line': line, 'base': base, 'status': 'queued', 'message': '', 'result': None}
         self.jobs.append(job)
 
         def work():
-            with self.queue_lock:
-                job['status'] = 'running'
-                try:
-                    job['result'] = reroll(self.project(), line, variant, log=lambda m: job.__setitem__('message', m))
-                    job['status'] = 'done'
-                except BaseException as e:  # SystemExit from a config problem included
-                    job['status'] = 'failed'
-                    job['message'] = str(e)[-600:]
-                    traceback.print_exc()
+            job['status'] = 'running'
+            try:
+                job['result'] = make_variant(self.project(), line, base, by='page', log=lambda m: job.__setitem__('message', m), **kw)
+                job['status'] = 'done'
+            except BaseException as e:  # SystemExit from a bad setting included
+                job['status'] = 'failed'
+                job['message'] = str(e)[-600:]
+                traceback.print_exc()
         threading.Thread(target=work, daemon=True).start()
         return job
 
@@ -71,13 +93,22 @@ def handler(state):
 
         def do_GET(self):
             path = self.path.split('?')[0]
-            if path == '/':
-                return self.send(200, PAGE.read_bytes(), 'text/html; charset=utf-8')
-            if path == '/api/state':
-                return self.send(200, state.snapshot())
-            m = re.fullmatch(r'/audio/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.~-]+\.wav)', path)
-            if m:
-                return self.audio(os.path.join(state.project().out, 'audio', m.group(1), m.group(2)))
+            try:
+                if path == '/':
+                    return self.send(200, PAGE.read_bytes(), 'text/html; charset=utf-8')
+                if path == '/api/state':
+                    return self.send(200, state.snapshot())
+                if path == '/api/version':
+                    running = any(j['status'] in ('queued', 'running') for j in state.jobs)
+                    pr = state.project()
+                    busy = pr.load('.busy.json', None)
+                    return self.send(200, {'version': pr.version(), 'running': running, 'busy': busy,
+                                           'jobs': [j for j in state.jobs if j['status'] in ('queued', 'running')]})
+                m = re.fullmatch(r'/audio/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.~-]+\.wav)', path)
+                if m:
+                    return self.audio(os.path.join(state.project().out, 'audio', m.group(1), m.group(2)))
+            except SystemExit as e:
+                return self.send(500, {'error': str(e)})
             self.send(404, {'error': 'not found'})
 
         def audio(self, f):
@@ -112,35 +143,48 @@ def handler(state):
                 body = json.loads(self.rfile.read(n) or b'{}')
             except ValueError:
                 return self.send(400, {'error': 'bad json'})
-            p = state.project()
-            path = self.path
-            with state.lock:
-                if path == '/api/pick':
-                    picks = p.load('picks.json', {})
+            try:
+                return self.post(self.path, body, state.project())
+            except SystemExit as e:
+                return self.send(400, {'error': str(e)})
+            except Exception as e:
+                traceback.print_exc()
+                return self.send(500, {'error': str(e)})
+
+        def post(self, path, body, p):
+            if path == '/api/pick':
+                def f(picks):
                     if body.get('variant'):
                         picks[body['line']] = body['variant']
                     else:
                         picks.pop(body['line'], None)
-                    p.save('picks.json', picks)
-                    return self.send(200, {'ok': True})
-                if path == '/api/note':
-                    notes = p.load('notes.json', {})
-                    key = f'{body["line"]}/{body["variant"]}'
+                p.update('picks.json', {}, f)
+                return self.send(200, {'ok': True})
+            if path == '/api/note':
+                key = f'{body["line"]}/{body["variant"]}'
+
+                def f(notes):
                     if body.get('note', '').strip():
                         notes[key] = body['note'].strip()
                     else:
                         notes.pop(key, None)
-                    p.save('notes.json', notes)
-                    return self.send(200, {'ok': True})
-            if path == '/api/reroll':
-                return self.send(200, state.reroll(body['line'], body['variant']))
+                p.update('notes.json', {}, f)
+                return self.send(200, {'ok': True})
+            if path in ('/api/reroll', '/api/variant'):
+                kw = {k: body[k] for k in ('settings', 'text', 'phonemes', 'emphasis', 'seed', 'engine', 'note') if body.get(k) is not None}
+                return self.send(200, state.start(body['line'], body.get('base') or body.get('variant'), **kw))
+            if path == '/api/phonemize':
+                return self.send(200, {'phonemes': phonemize(p, body['engine'], body.get('settings') or {}, body['text'])})
+            if path == '/api/message':
+                mid = messages.add(p, 'you', body.get('text'), body.get('line'), body.get('variant'))
+                return self.send(200, {'id': mid})
+            if path == '/api/message/done':
+                messages.set_done(p, [int(body['id'])], bool(body.get('done', True)))
+                return self.send(200, {'ok': True})
             if path == '/api/export':
-                try:
-                    r = export(p, apply_gain=bool(body.get('apply_gain')), log=lambda m: None)
-                    r['dest'] = os.path.relpath(r['dest'], p.root)
-                    return self.send(200, r)
-                except Exception as e:
-                    return self.send(500, {'error': str(e)})
+                r = export(p, apply_gain=bool(body.get('apply_gain')), log=lambda m: None)
+                r['dest'] = os.path.relpath(r['dest'], p.root)
+                return self.send(200, r)
             self.send(404, {'error': 'not found'})
     return H
 

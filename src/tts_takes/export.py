@@ -8,7 +8,7 @@ import soundfile as sf
 
 from .audio import gain_for
 
-VERSION = '0.1.0'
+VERSION = '0.2.0'
 
 
 def export(project, dest=None, apply_gain=False, log=print):
@@ -32,11 +32,17 @@ def export(project, dest=None, apply_gain=False, log=print):
             sf.write(os.path.join(dest, name), np.clip(x * gain, -1, 1), sr, subtype='PCM_16')
         else:
             shutil.copyfile(src, os.path.join(dest, name))
-        t = project.takes.get(info['take'], {})
+        t = info if info.get('engine') else project.takes.get(info['take'], {})
         entry = {'file': name, 'dur': round(info['dur'], 2), 'gain': 1.0 if apply_gain else gain,
                  'lufs': info['lufs'], 'peak_db': info['peak_db'], 'text': l['text'],
                  'take': v, 'engine': t.get('engine'), 'seed': info['seed'],
-                 'settings': {k: (os.path.basename(s) if k == 'ref' and s else s) for k, s in t.get('settings', {}).items()}}
+                 'settings': {k: (os.path.basename(s) if k == 'ref' and s and not s.startswith('kokoro:') else s)
+                              for k, s in t.get('settings', {}).items()}}
+        for k in ('phonemes', 'emphasis'):
+            if info.get(k):
+                entry[k] = info[k]
+        if info.get('source_text') and info['source_text'] != l['text']:
+            entry['spoken_text'] = info['source_text']
         if l.get('max'):
             entry['max'] = l['max']
         if notes.get(f'{l["id"]}/{v}'):

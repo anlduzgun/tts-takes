@@ -5,51 +5,86 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>tts-takes</title>
 <style>
-:root{--bg:#f7f7f5;--card:#fff;--ink:#1b1b1d;--ink2:#5d5d63;--line:#deded8;--accent:#2f5fd0;--accent-soft:#e6ecfb;--warn:#a5520b;--ok:#1f7a45;--wave:#b9bcc4}
-@media (prefers-color-scheme:dark){:root{--bg:#151517;--card:#1e1e21;--ink:#ececef;--ink2:#a2a2aa;--line:#34343a;--accent:#7ea2ff;--accent-soft:#25304a;--warn:#e9a25c;--ok:#5cc98a;--wave:#5a5d66}}
+:root{--bg:#f7f7f5;--card:#fff;--ink:#1b1b1d;--ink2:#5d5d63;--line:#deded8;--accent:#2f5fd0;--accent-soft:#e6ecfb;--warn:#a5520b;--ok:#1f7a45;--wave:#b9bcc4;--claude:#8a4b2a;--claude-soft:#f6ece5}
+@media (prefers-color-scheme:dark){:root{--bg:#151517;--card:#1e1e21;--ink:#ececef;--ink2:#a2a2aa;--line:#34343a;--accent:#7ea2ff;--accent-soft:#25304a;--warn:#e9a25c;--ok:#5cc98a;--wave:#5a5d66;--claude:#e0a37f;--claude-soft:#33261f}}
 *{box-sizing:border-box}
 body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
-header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:.7rem 1.4rem;display:flex;gap:1.2rem;align-items:center;flex-wrap:wrap}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:.6rem 1.2rem;display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
 header h1{font-size:1.05rem;margin:0;font-weight:600}
-header .count{color:var(--ink2);font-variant-numeric:tabular-nums}
-header .sp{flex:1}
-label.tog{color:var(--ink2);display:flex;gap:.35rem;align-items:center;cursor:pointer;user-select:none}
-button{font:inherit;font-size:.86rem;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;padding:.28rem .65rem;cursor:pointer}
+.count,.busy{color:var(--ink2);font-variant-numeric:tabular-nums;font-size:.88rem}
+.busy{color:var(--claude)}
+.sp{flex:1}
+label.tog{color:var(--ink2);display:flex;gap:.35rem;align-items:center;cursor:pointer;user-select:none;font-size:.88rem}
+button{font:inherit;font-size:.84rem;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;padding:.26rem .62rem;cursor:pointer}
 button:hover{border-color:var(--ink2)}
 button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-button:disabled{opacity:.45;cursor:default}
-main{max-width:1200px;margin:0 auto;padding:1rem 1.4rem 40vh}
-.line{border:1px solid transparent;border-radius:10px;padding:.8rem 1rem .9rem;margin:.4rem 0}
+button.on{border-color:var(--accent);color:var(--accent)}
+.badge{display:inline-block;min-width:1.2em;padding:0 .35em;border-radius:1em;background:var(--claude);color:#fff;font-size:.72rem;text-align:center;margin-left:.3em}
+.wrap{display:flex;align-items:flex-start}
+main{flex:1;min-width:0;padding:.8rem 1.2rem 40vh}
+.line{border:1px solid transparent;border-radius:10px;padding:.7rem .9rem .8rem;margin:.35rem 0}
 .line.cur{border-color:var(--line);background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.05)}
-.lhead{display:flex;gap:.8rem;align-items:baseline;flex-wrap:wrap}
+.lhead{display:flex;gap:.7rem;align-items:baseline;flex-wrap:wrap}
 .lid{font-variant-numeric:tabular-nums;color:var(--ink2);font-size:.82rem;min-width:2.2rem}
-.text{font-size:1.08rem}
+.text{font-size:1.06rem}
 .text strong{font-weight:600;text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
 .meta{color:var(--ink2);font-size:.8rem}
 .picked{color:var(--ok);font-size:.8rem;font-weight:600}
-.takes{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:.55rem;margin-top:.6rem}
-.take{border:1px solid var(--line);border-radius:8px;padding:.5rem .6rem .55rem;background:var(--card);position:relative;cursor:pointer}
+.lhead .ask{margin-left:auto;font-size:.76rem;padding:.12rem .5rem}
+.takes{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:.5rem;margin-top:.55rem}
+.take{border:1px solid var(--line);border-radius:8px;padding:.45rem .55rem .5rem;background:var(--card);cursor:pointer;min-width:0}
 .take.sel{outline:2px solid var(--accent);outline-offset:-1px}
 .take.chosen{background:var(--accent-soft);border-color:var(--accent)}
-.take .top{display:flex;gap:.45rem;align-items:baseline}
-.key{font:600 .74rem/1 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:4px;padding:.15rem .3rem;color:var(--ink2)}
-.tname{font-weight:600;font-size:.88rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.set{color:var(--ink2);font-size:.74rem;margin:.1rem 0 .3rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-canvas{width:100%;height:34px;display:block}
-.nums{display:flex;flex-wrap:wrap;gap:0 .7rem;font-size:.76rem;color:var(--ink2);font-variant-numeric:tabular-nums;margin-top:.25rem}
+.take.new{animation:flash 1.6s ease-out}
+@keyframes flash{from{box-shadow:0 0 0 3px var(--claude)}to{box-shadow:0 0 0 0 transparent}}
+.top{display:flex;gap:.4rem;align-items:baseline;min-width:0}
+.key{font:600 .72rem/1 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:4px;padding:.14rem .28rem;color:var(--ink2)}
+.tname{font-weight:600;font-size:.86rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.by{font-size:.7rem;color:var(--claude);border:1px solid var(--claude);border-radius:4px;padding:0 .25rem;white-space:nowrap}
+.set{color:var(--ink2);font-size:.73rem;margin:.1rem 0 .25rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chg{color:var(--accent);font-size:.73rem;margin:-.15rem 0 .25rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+canvas{width:100%;height:32px;display:block}
+.nums{display:flex;flex-wrap:wrap;gap:0 .6rem;font-size:.74rem;color:var(--ink2);font-variant-numeric:tabular-nums;margin-top:.2rem}
 .nums span{white-space:nowrap}
-.nums .over{color:var(--warn);font-weight:600}
-.nums .stale{color:var(--warn)}
-.acts{display:flex;gap:.3rem;margin-top:.4rem}
-.acts button{padding:.15rem .5rem;font-size:.78rem}
-.note{width:100%;margin-top:.4rem;font:inherit;font-size:.8rem;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--ink);padding:.25rem .4rem}
-.missing{color:var(--ink2);font-size:.8rem;padding:.5rem 0}
-.job{font-size:.76rem;color:var(--ink2)}
-#help{position:fixed;right:1.2rem;bottom:1.2rem;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.8rem 1rem;font-size:.83rem;box-shadow:0 4px 18px rgba(0,0,0,.12);max-width:330px}
-#help table{border-collapse:collapse}#help td{padding:.12rem .5rem .12rem 0;vertical-align:top}
-#help kbd{font:600 .74rem ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:4px;padding:.05rem .3rem}
-#help.hide{display:none}
-#toast{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:.45rem .9rem;border-radius:8px;font-size:.85rem;opacity:0;transition:opacity .2s;pointer-events:none}
+.nums .over,.nums .stale{color:var(--warn);font-weight:600}
+.acts{display:flex;gap:.25rem;margin-top:.35rem;flex-wrap:wrap}
+.acts button{padding:.12rem .45rem;font-size:.76rem}
+.note{width:100%;margin-top:.35rem;font:inherit;font-size:.8rem;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--ink);padding:.22rem .4rem}
+.missing{color:var(--ink2);font-size:.8rem;padding:.4rem 0}
+.job{font-size:.76rem;color:var(--ink2)}.job.failed{color:var(--warn)}
+.thread{margin:.45rem 0 0;display:flex;flex-direction:column;gap:.3rem}
+.msg{font-size:.84rem;padding:.35rem .55rem;border-radius:8px;max-width:46rem;white-space:pre-wrap}
+.msg.you{background:var(--accent-soft);align-self:flex-start}
+.msg.claude{background:var(--claude-soft);border-left:3px solid var(--claude)}
+.msg .who{font-size:.7rem;color:var(--ink2);display:block;margin-bottom:.1rem}
+.msg .who a{color:var(--ink2);cursor:pointer;text-decoration:underline}
+.msg.done{opacity:.6}
+aside{position:sticky;top:3.1rem;width:400px;flex:none;height:calc(100vh - 3.1rem);overflow:auto;border-left:1px solid var(--line);background:var(--card);padding:.8rem 1rem 2rem;display:none}
+aside.open{display:block}
+.tabs{display:flex;gap:.3rem;margin-bottom:.8rem}
+.tabs button{flex:1}
+aside h2{font-size:.95rem;margin:.2rem 0 .5rem}
+aside .sub{color:var(--ink2);font-size:.8rem;margin:0 0 .7rem}
+.ctl{margin:.55rem 0}
+.ctl label{display:flex;justify-content:space-between;font-size:.82rem;font-weight:600}
+.ctl label span{font-weight:400;color:var(--ink2);font-variant-numeric:tabular-nums}
+.ctl .help{font-size:.74rem;color:var(--ink2);margin:.1rem 0 .2rem}
+.ctl input[type=range]{width:100%}
+.ctl input[type=text],.ctl input[type=number],.ctl select,.ctl textarea{width:100%;font:inherit;font-size:.86rem;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--ink);padding:.28rem .4rem}
+.ctl textarea{min-height:3.2em;resize:vertical}
+.ctl.changed label{color:var(--accent)}
+.row{display:flex;gap:.3rem;flex-wrap:wrap;margin-top:.25rem}
+.row button{font-size:.74rem;padding:.1rem .45rem}
+.ipa{font-family:ui-monospace,Menlo,monospace}
+.go{display:flex;gap:.4rem;margin-top:1rem;position:sticky;bottom:0;background:var(--card);padding:.5rem 0}
+.go button{flex:1}
+fieldset{border:1px solid var(--line);border-radius:8px;padding:.3rem .7rem .5rem;margin:.8rem 0}
+legend{font-size:.8rem;font-weight:600;padding:0 .3rem}
+#help{position:fixed;left:1.2rem;bottom:1.2rem;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.8rem 1rem;font-size:.83rem;box-shadow:0 4px 18px rgba(0,0,0,.12);max-width:350px;z-index:9}
+#help td{padding:.1rem .5rem .1rem 0;vertical-align:top}
+kbd{font:600 .72rem ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:4px;padding:.04rem .3rem}
+.hide{display:none!important}
+#toast{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:.45rem .9rem;border-radius:8px;font-size:.85rem;opacity:0;transition:opacity .2s;pointer-events:none;z-index:10}
 #toast.on{opacity:1}
 </style>
 </head>
@@ -57,74 +92,103 @@ canvas{width:100%;height:34px;display:block}
 <header>
   <h1 id="title">tts-takes</h1>
   <span class="count" id="count"></span>
+  <span class="busy" id="busy"></span>
   <span class="sp"></span>
-  <label class="tog" title="Play every take at the loudness it will have after export, so the louder take does not win by being louder"><input type="checkbox" id="match" checked> Level-matched playback</label>
+  <label class="tog" title="Play every take at the loudness it will have after export, so the louder take does not win by being louder"><input type="checkbox" id="match" checked> Level-matched</label>
   <button id="helpbtn">Keys</button>
+  <button id="claudebtn">Claude<span class="badge hide" id="openmsgs"></span></button>
   <button class="primary" id="export">Export picks</button>
 </header>
-<main id="list"></main>
+<div class="wrap">
+  <main id="list"></main>
+  <aside id="drawer">
+    <div class="tabs"><button id="tab-tweak">Tweak a take</button><button id="tab-claude">Claude</button></div>
+    <div id="pane-tweak"></div>
+    <div id="pane-claude"></div>
+  </aside>
+</div>
 <div id="help" class="hide">
   <table>
     <tr><td><kbd>↓</kbd> <kbd>j</kbd> / <kbd>↑</kbd> <kbd>k</kbd></td><td>next / previous line</td></tr>
     <tr><td><kbd>1</kbd>…<kbd>9</kbd></td><td>play take 1–9 of the line</td></tr>
-    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>select the previous / next take and play it</td></tr>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>previous / next take, and play it</td></tr>
     <tr><td><kbd>Space</kbd></td><td>play or stop the selected take</td></tr>
-    <tr><td><kbd>a</kbd></td><td>play all takes of the line, one after another</td></tr>
-    <tr><td><kbd>Enter</kbd></td><td>pick the selected take and go to the next line</td></tr>
+    <tr><td><kbd>a</kbd></td><td>play all takes of the line in turn</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>pick the selected take, go to the next line</td></tr>
     <tr><td><kbd>x</kbd></td><td>clear the pick of this line</td></tr>
-    <tr><td><kbd>n</kbd></td><td>write a note on the selected take</td></tr>
+    <tr><td><kbd>t</kbd></td><td>tweak the selected take (settings, text, emphasis)</td></tr>
     <tr><td><kbd>r</kbd></td><td>one more take like the selected one (new seed)</td></tr>
-    <tr><td><kbd>u</kbd></td><td>jump to the next line without a pick</td></tr>
-    <tr><td><kbd>?</kbd></td><td>show or hide this</td></tr>
+    <tr><td><kbd>n</kbd></td><td>note on the selected take (goes into the manifest)</td></tr>
+    <tr><td><kbd>c</kbd></td><td>message Claude about the selected take</td></tr>
+    <tr><td><kbd>u</kbd></td><td>next line without a pick</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>close the side panel</td></tr>
   </table>
 </div>
 <div id="toast"></div>
 <script>
 const $ = s => document.querySelector(s);
-let S = null, cur = 0, sel = 0, playing = null, chain = null, raf = 0;
+let S = null, cur = 0, sel = 0, playing = null, chain = null, raf = 0, version = '', seen = null, tweak = null, drawerTab = null;
 const audio = new Audio(); audio.preload = 'auto';
 let actx = null, gainNode = null;
 
+/* ---------- helpers ---------- */
 function ensureGraph() {               // Web Audio lets level-matched playback go above 1.0
   if (actx) return;
-  try {
-    actx = new (window.AudioContext || window.webkitAudioContext)();
-    const src = actx.createMediaElementSource(audio);
-    gainNode = actx.createGain(); src.connect(gainNode).connect(actx.destination);
-  } catch (e) { actx = null; }
+  try { actx = new (window.AudioContext || window.webkitAudioContext)(); const src = actx.createMediaElementSource(audio);
+        gainNode = actx.createGain(); src.connect(gainNode).connect(actx.destination); } catch (e) { actx = null; }
 }
-function gainFor(f) {
-  const g = Math.min(S.target_lufs - f.lufs, -1 - f.peak_db);
-  return Math.pow(10, g / 20);
-}
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2200); }
-const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const gainFor = f => Math.pow(10, Math.min(S.target_lufs - f.lufs, -1 - f.peak_db) / 20);
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2600); }
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const marked = s => esc(s).replace(/\[\[(.+?)\]\]/g, '<strong>$1</strong>');
-
-function variants(line) {        // takes in config order, then extra takes ("Again") in the order they were made,
-  const have = S.files[line.id] || {};   // so the number keys of existing takes never shift
+const baseTake = v => v.split('~')[0];
+async function post(url, body) {
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j;
+}
+function variants(line) {        // config takes first, then extra takes in the order they were made: number keys never shift
+  const have = (S.files[line.id]) || {};
   const base = Object.keys(S.takes).filter(t => have[t]);
-  const extra = Object.keys(have).filter(v => v.includes('~') && S.takes[v.split('~')[0]])
-    .sort((a, b) => have[a].created.localeCompare(have[b].created) || a.localeCompare(b));
+  const extra = Object.keys(have).filter(v => !S.takes[v]).sort((a, b) => (have[a].created || '').localeCompare(have[b].created || '') || a.localeCompare(b));
   return base.concat(extra);
 }
-function settingsText(take) {
-  const t = S.takes[take]; if (!t) return '';
-  const s = Object.entries(t.settings).filter(([k, v]) => v !== null && v !== '' && !(k === 'deepen' && v === 1) && !(k === 'temperature' && v === 0.8))
-    .map(([k, v]) => (k === 'exaggeration' ? 'exag' : k) + ' ' + v);
-  if (!S.deterministic[take]) s.push('seed ' + t.seed);
-  return t.engine + ' · ' + s.join(' · ');
+function info(line, v) {          // what a take was made with
+  const f = (S.files[line.id] || {})[v] || {}, t = S.takes[baseTake(v)] || {};
+  return {engine: f.engine || t.engine, settings: f.settings || t.settings || {}, seed: f.seed ?? t.seed,
+          text: f.source_text || line.text, phonemes: f.phonemes || null, emphasis: f.emphasis || t.emphasis || {}, by: f.by, origin: f.origin, parent: f.parent};
+}
+const short = {exaggeration: 'exag', temperature: 'temp', sentence_pause: 'sent.pause', clause_pause: 'clause.pause'};
+function settingsText(i) {
+  const d = (S.engines[i.engine] || {}).settings || {};
+  const s = Object.entries(i.settings).filter(([k, v]) => v !== null && v !== '' && (k === 'voice' || k === 'ref' || v !== d[k]))
+    .map(([k, v]) => (short[k] || k) + ' ' + v);
+  if (S.engines[i.engine] && !S.engines[i.engine].deterministic) s.push('seed ' + i.seed);
+  return i.engine + ' · ' + s.join(' · ');
+}
+function changesText(line, i) {   // what differs from the script and plain settings
+  const c = [];
+  if (i.text !== line.text) c.push('text: ' + i.text);
+  if (i.phonemes) c.push('phonemes');
+  if (i.emphasis.gain_db) c.push(`emphasis +${i.emphasis.gain_db} dB`);
+  if (i.emphasis.pause_ms) c.push(`${i.emphasis.pause_ms} ms before`);
+  return c.join(' · ');
 }
 
+/* ---------- load and render ---------- */
 async function load() {
   S = await (await fetch('/api/state')).json();
-  $('#title').textContent = S.title;
-  document.title = S.title + ' · tts-takes';
-  render();
+  version = S.version;
+  $('#title').textContent = S.title; document.title = S.title + ' · tts-takes';
+  const keys = new Set(); S.lines.forEach(l => variants(l).forEach(v => keys.add(l.id + '/' + v)));
+  const fresh = seen ? [...keys].filter(k => !seen.has(k)) : []; seen = keys;
+  render(fresh);
+  if (drawerTab === 'claude') { if (document.activeElement && document.activeElement.id === 'cl-text') renderThread(); else renderClaude(); }
 }
-function render() {
+function render(fresh = []) {
   const picked = S.lines.filter(l => S.picks[l.id] && (S.files[l.id] || {})[S.picks[l.id]]).length;
   $('#count').textContent = `${picked} of ${S.lines.length} lines picked`;
+  const open = S.messages.filter(m => m.from === 'you' && !m.done).length;
+  $('#openmsgs').textContent = open; $('#openmsgs').classList.toggle('hide', !open);
   const list = $('#list'); list.innerHTML = '';
   S.lines.forEach((l, i) => {
     const vs = variants(l), pick = S.picks[l.id];
@@ -133,41 +197,63 @@ function render() {
     const jobs = S.jobs.filter(j => j.line === l.id && j.status !== 'done');
     el.innerHTML = `<div class="lhead"><span class="lid">${esc(l.id)}</span><span class="text">${marked(l.text)}</span>
       ${l.max ? `<span class="meta">max ${l.max} s</span>` : ''}${pick && vs.includes(pick) ? `<span class="picked">picked: ${esc(pick)}</span>` : ''}
-      ${jobs.map(j => `<span class="job">${esc(j.variant)}: ${esc(j.status)}${j.status === 'failed' ? ' – ' + esc(j.message.split('\n').pop()) : ''}</span>`).join(' ')}</div>`;
+      ${jobs.map(j => `<span class="job ${j.status}">${esc(j.base)} → new take: ${esc(j.status)}${j.status === 'failed' ? ' – ' + esc(j.message.split('\n').pop()) : ''}</span>`).join(' ')}
+      <button class="ask" data-ask="${i}">Message Claude</button></div>`;
     const grid = document.createElement('div'); grid.className = 'takes';
     if (!vs.length) grid.innerHTML = '<div class="missing">No takes yet. Run <code>tts-takes generate</code>.</div>';
     vs.forEach((v, k) => {
-      const f = S.files[l.id][v], note = S.notes[`${l.id}/${v}`] || '';
-      const over = l.max && f.dur > l.max, stale = f.text !== l.spoken;
+      const f = S.files[l.id][v], note = S.notes[`${l.id}/${v}`] || '', inf = info(l, v), eng = S.engines[inf.engine] || {};
+      const over = l.max && f.dur > l.max, stale = !f.source_text && f.text !== l.spoken;
+      const chg = changesText(l, inf);
       const c = document.createElement('div');
-      c.className = 'take' + (i === cur && k === sel ? ' sel' : '') + (pick === v ? ' chosen' : '');
-      c.innerHTML = `<div class="top">${k < 9 ? `<span class="key">${k + 1}</span>` : ''}<span class="tname">${esc(v)}</span></div>
-        <div class="set" title="${esc(settingsText(v.split('~')[0]))}">${esc(settingsText(v.split('~')[0]))}</div>
+      c.className = 'take' + (i === cur && k === sel ? ' sel' : '') + (pick === v ? ' chosen' : '') + (fresh.includes(l.id + '/' + v) ? ' new' : '');
+      c.innerHTML = `<div class="top">${k < 9 ? `<span class="key">${k + 1}</span>` : ''}<span class="tname" title="${esc(v)}">${esc(v)}</span>${inf.by === 'claude' ? '<span class="by" title="' + esc(inf.origin || '') + '">Claude</span>' : ''}</div>
+        <div class="set" title="${esc(settingsText(inf))}">${esc(settingsText(inf))}</div>
+        ${chg ? `<div class="chg" title="${esc(chg)}">${esc(chg)}</div>` : ''}
         <canvas></canvas>
-        <div class="nums"><span class="${over ? 'over' : ''}">${f.dur.toFixed(2)} s${over ? ' over max' : ''}</span><span>${f.lufs} LUFS</span><span>peak ${f.peak_db} dB</span>${stale ? '<span class="stale">old text</span>' : ''}</div>
-        <div class="acts"><button data-a="play">Play</button><button data-a="pick">${pick === v ? 'Picked' : 'Pick'}</button>
-          ${S.deterministic[v.split('~')[0]] ? '' : '<button data-a="again" title="One more take with these settings and a new seed">Again</button>'}<button data-a="note">Note</button></div>
+        <div class="nums"><span class="${over ? 'over' : ''}">${f.dur.toFixed(2)} s${over ? ' over max' : ''}</span><span>${f.lufs} LUFS</span>${f.pitch_hz ? `<span title="median pitch and its spread (10th–90th percentile), rough">${Math.round(f.pitch_hz)} Hz ±${f.pitch_range_st} st</span>` : ''}${stale ? '<span class="stale">old text</span>' : ''}</div>
+        <div class="acts"><button data-a="play">Play</button><button data-a="pick">${pick === v ? 'Picked' : 'Pick'}</button><button data-a="tweak">Tweak</button>
+          ${eng.deterministic ? '' : '<button data-a="again" title="One more take with these settings and a new seed">Again</button>'}<button data-a="note">Note</button></div>
         ${note ? `<input class="note" value="${esc(note)}" placeholder="note">` : ''}`;
       c.querySelector('canvas')._f = f;
       c.onclick = e => {
-        cur = i; sel = k;
         const a = e.target.dataset && e.target.dataset.a;
+        if (e.target.tagName === 'INPUT') return;
+        cur = i; sel = k; markSel();
         if (a === 'pick') return doPick(i, v);
         if (a === 'again') return doAgain(i, v);
         if (a === 'note') return doNote(i, k);
-        if (e.target.tagName === 'INPUT') return;
+        if (a === 'tweak') return openTweak(i, v);
         play(i, k);
       };
       const inp = c.querySelector('input.note'); if (inp) bindNote(inp, l.id, v);
       grid.appendChild(c);
     });
-    el.appendChild(grid); list.appendChild(el);
+    el.appendChild(grid);
+    const msgs = S.messages.filter(m => m.line === l.id);
+    if (msgs.length) {
+      const th = document.createElement('div'); th.className = 'thread';
+      th.innerHTML = msgs.map(msgHtml).join(''); el.appendChild(th);
+    }
+    list.appendChild(el);
   });
+  list.querySelectorAll('[data-ask]').forEach(b => b.onclick = e => { e.stopPropagation(); cur = +b.dataset.ask; markSel(); openClaude(S.lines[cur].id, null); });
+  bindMsgLinks(list);
   document.querySelectorAll('canvas').forEach(c => draw(c, 0));
-  if (S.jobs.some(j => j.status === 'queued' || j.status === 'running')) setTimeout(load, 1500);
+}
+function msgHtml(m) {
+  const who = m.from === 'you' ? 'You' : 'Claude';
+  const about = [m.line, m.variant].filter(Boolean).join(' / ');
+  const state = m.from === 'you' ? (m.done ? ` · done · <a data-undone="${m.id}">reopen</a>` : ` · waiting for Claude · <a data-done="${m.id}">mark done</a>`) : '';
+  return `<div class="msg ${m.from === 'you' ? 'you' : 'claude'}${m.done && m.from === 'you' ? ' done' : ''}"><span class="who">${who}${about ? ' · ' + esc(about) : ''} · ${esc(m.time.slice(11, 16))}${state}</span>${esc(m.text)}</div>`;
+}
+function bindMsgLinks(root) {
+  root.querySelectorAll('[data-done]').forEach(a => a.onclick = e => { e.stopPropagation(); post('/api/message/done', {id: +a.dataset.done}).then(load); });
+  root.querySelectorAll('[data-undone]').forEach(a => a.onclick = e => { e.stopPropagation(); post('/api/message/done', {id: +a.dataset.undone, done: false}).then(load); });
 }
 function draw(c, frac) {
   const f = c._f, r = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (!w) return;
   if (c.width !== w * r) { c.width = w * r; c.height = h * r; }
   const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
   const cs = getComputedStyle(document.documentElement), n = f.outline.length, bw = w / n;
@@ -177,19 +263,21 @@ function draw(c, frac) {
     g.fillRect(i * bw + .5, (h - a) / 2, Math.max(1, bw - 1), a);
   }
 }
-function cardAt(i, k) { return document.querySelectorAll(`#L${i} .take`)[k]; }
+const cardAt = (i, k) => document.querySelectorAll(`#L${i} .take`)[k];
 function markSel() {
   document.querySelectorAll('.line').forEach((e, i) => e.classList.toggle('cur', i === cur));
   document.querySelectorAll('.take').forEach(e => e.classList.remove('sel'));
   const c = cardAt(cur, sel); if (c) c.classList.add('sel');
 }
+
+/* ---------- playback ---------- */
 function stop() {
   audio.pause(); cancelAnimationFrame(raf);
   if (playing) { const c = cardAt(playing[0], playing[1]); if (c) draw(c.querySelector('canvas'), 0); }
   playing = null;
 }
 function play(i, k, then) {
-  const l = S.lines[i], vs = variants(l), v = vs[k]; if (!v) return;
+  const l = S.lines[i], v = variants(l)[k]; if (!v) return;
   stop(); chain = then || null; cur = i; sel = k; markSel();
   const f = S.files[l.id][v];
   ensureGraph(); if (actx && actx.state === 'suspended') actx.resume();
@@ -198,28 +286,20 @@ function play(i, k, then) {
   audio.src = '/' + f.file.split('/').map(encodeURIComponent).join('/') + '?t=' + encodeURIComponent(f.created);
   playing = [i, k];
   audio.play().catch(() => {});
-  const c = cardAt(i, k).querySelector('canvas');
-  const tick = () => { if (!playing) return; draw(c, audio.duration ? audio.currentTime / audio.duration : 0); raf = requestAnimationFrame(tick); };
+  const tick = () => { if (!playing) return; const c = cardAt(i, k); if (c) draw(c.querySelector('canvas'), audio.duration ? audio.currentTime / audio.duration : 0); raf = requestAnimationFrame(tick); };
   tick();
 }
 audio.onended = () => { const p = playing; stop(); if (chain) { const fn = chain; chain = null; fn(p); } };
-function playAll(i) {
-  const n = variants(S.lines[i]).length; let k = 0;
-  const next = () => { if (k < n) play(i, k++, () => setTimeout(next, 350)); };
-  next();
-}
-async function post(url, body) {
-  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-  return r.json();
-}
-function doPick(i, v) {                // update the page at once, save in the background
-  const id = S.lines[i].id;
-  S.picks[id] = v; render(); markSel();
+function playAll(i) { const n = variants(S.lines[i]).length; let k = 0; const next = () => { if (k < n) play(i, k++, () => setTimeout(next, 350)); }; next(); }
+
+/* ---------- picks, notes, again ---------- */
+function doPick(i, v) {
+  const id = S.lines[i].id; S.picks[id] = v; render(); markSel();
   post('/api/pick', {line: id, variant: v}).catch(() => toast('Could not save the pick'));
 }
 async function doAgain(i, v) {
-  const id = S.lines[i].id;
-  await post('/api/reroll', {line: id, variant: v}); toast(`Making one more take of ${id} (${v.split('~')[0]})`); load();
+  try { await post('/api/reroll', {line: S.lines[i].id, variant: v}); toast(`Making one more take of ${S.lines[i].id} like ${v}`); load(); }
+  catch (e) { toast(e.message); }
 }
 function bindNote(inp, line, v) {
   inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') inp.blur(); };
@@ -229,15 +309,178 @@ function doNote(i, k) {
   const c = cardAt(i, k); if (!c) return;
   let inp = c.querySelector('input.note');
   if (!inp) { inp = document.createElement('input'); inp.className = 'note'; inp.placeholder = 'note, e.g. "too fast at the end"'; c.appendChild(inp);
-    bindNote(inp, S.lines[i].id, variants(S.lines[i])[k]); }
+              bindNote(inp, S.lines[i].id, variants(S.lines[i])[k]); }
   inp.focus();
 }
+
+/* ---------- side panel ---------- */
+function showDrawer(tab) {
+  drawerTab = tab;
+  $('#drawer').classList.toggle('open', !!tab);
+  $('#pane-tweak').classList.toggle('hide', tab !== 'tweak'); $('#pane-claude').classList.toggle('hide', tab !== 'claude');
+  $('#tab-tweak').classList.toggle('on', tab === 'tweak'); $('#tab-claude').classList.toggle('on', tab === 'claude');
+  $('#claudebtn').classList.toggle('on', tab === 'claude');
+  document.querySelectorAll('canvas').forEach(c => draw(c, 0));
+}
+$('#tab-tweak').onclick = () => { if (!tweak) { const l = S.lines[cur], v = variants(l)[sel]; if (v) return openTweak(cur, v); } showDrawer('tweak'); };
+$('#tab-claude').onclick = () => openClaude();
+$('#claudebtn').onclick = () => drawerTab === 'claude' ? showDrawer(null) : openClaude();
+
+/* tweak: start from a take, change anything, make a new take */
+function openTweak(i, v) {
+  const l = S.lines[i], inf = info(l, v);
+  tweak = {line: l.id, base: v, engine: inf.engine, settings: {...inf.settings}, orig: inf, text: inf.text, phonemes: inf.phonemes || '',
+           emphasis: {gain_db: inf.emphasis.gain_db || 0, pause_ms: inf.emphasis.pause_ms || 0}, newSeed: true, seed: inf.seed};
+  renderTweak(); showDrawer('tweak');
+}
+function ctlHtml(name, c, val, def) {
+  const changed = JSON.stringify(val ?? null) !== JSON.stringify(tweak.orig.settings[name] ?? def ?? null);
+  let input = '';
+  if (c.kind === 'range') input = `<input type="range" min="${c.min}" max="${c.max}" step="${c.step}" value="${val ?? def}" data-s="${name}">`;
+  else if (c.kind === 'voice') {
+    const vs = (S.engines.kokoro || {}).voices || [];
+    input = `<select data-s="${name}" data-pick>${vs.map(x => `<option ${x === val ? 'selected' : ''}>${x}</option>`).join('')}${vs.includes(val) ? '' : `<option selected>${esc(val)}</option>`}</select>
+             <input type="text" value="${esc(val)}" data-s="${name}" placeholder="voice, or a blend: am_onyx:0.7+am_adam:0.3" style="margin-top:.25rem">`;
+  } else if (c.kind === 'ref') {
+    input = `<select data-s="${name}" data-pick>${S.refs.map(x => `<option value="${esc(x)}" ${x === (val || '') ? 'selected' : ''}>${x ? esc(x) : '(built-in voice)'}</option>`).join('')}${S.refs.includes(val || '') ? '' : `<option selected>${esc(val)}</option>`}</select>
+             <input type="text" value="${esc(val || '')}" data-s="${name}" placeholder="kokoro:am_onyx@0.85 or path/to/clip.wav" style="margin-top:.25rem">`;
+  } else if (c.kind === 'choice') input = `<select data-s="${name}">${c.options.map(o => `<option value="${o ?? ''}" ${(o ?? '') === (val ?? '') ? 'selected' : ''}>${o ?? '(from the voice)'}</option>`).join('')}</select>`;
+  else input = `<input type="text" value="${esc(val ?? '')}" data-s="${name}">`;
+  return `<div class="ctl${changed ? ' changed' : ''}"><label>${name}<span>${c.kind === 'range' ? (val ?? def) : ''}</span></label><div class="help">${esc(c.help || '')}</div>${input}</div>`;
+}
+function renderTweak() {
+  const t = tweak, e = S.engines[t.engine], l = S.lines.find(x => x.id === t.line);
+  const marks = (t.text.match(/\[\[(.+?)\]\]/g) || []).map(m => m.slice(2, -2));
+  $('#pane-tweak').innerHTML = `
+    <h2>Line ${esc(t.line)}: a new take from ${esc(t.base)}</h2>
+    <p class="sub">Change anything below and press <b>Make take</b>. The original stays; the new one appears next to it. Changed settings turn blue.</p>
+    <div class="ctl"><label>engine</label><select id="tw-engine">${Object.keys(S.engines).map(n => `<option ${n === t.engine ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    ${Object.entries(e.controls).map(([n, c]) => ctlHtml(n, c, t.settings[n], e.settings[n])).join('')}
+    ${e.deterministic ? '' : `<div class="ctl"><label>seed</label><div class="help">Same settings, another seed: another performance.</div>
+      <div class="row" style="align-items:center"><label class="tog"><input type="checkbox" id="tw-newseed" ${t.newSeed ? 'checked' : ''}> new random seed</label>
+      <input type="number" id="tw-seed" value="${t.seed}" style="width:8rem" ${t.newSeed ? 'disabled' : ''}></div></div>`}
+    <fieldset><legend>Text and emphasis</legend>
+      <div class="ctl"><label>what is said</label><div class="help">[[word]] marks the word to stress. No engine here can be told directly where to stress; these usually help: the word last in its sentence, a pause before it, a shorter sentence${t.engine === 'chatterbox' ? ', CAPITALS, a higher exaggeration' : ''}.</div>
+        <textarea id="tw-text">${esc(t.text)}</textarea>
+        <div class="row"><button data-tx="comma">pause before the mark (,)</button><button data-tx="dash">dash before it (—)</button>${t.engine === 'chatterbox' ? '<button data-tx="caps">CAPITALS</button>' : ''}<button data-tx="reset">script text</button></div></div>
+      ${e.timed ? `<div class="ctl"><label>raise the marked words<span>${t.emphasis.gain_db} dB</span></label><div class="help">After generating, louder by this much on ${marks.length ? '“' + esc(marks.join(' ')) + '”' : 'the [[marked]] words (none marked yet)'}. Exact: it uses the engine's own timing of every sound.</div>
+        <input type="range" min="0" max="9" step="0.5" value="${t.emphasis.gain_db}" id="tw-gain"></div>
+      <div class="ctl"><label>silence before them<span>${t.emphasis.pause_ms} ms</span></label><div class="help">A beat of silence right before the marked words.</div>
+        <input type="range" min="0" max="700" step="10" value="${t.emphasis.pause_ms}" id="tw-pause"></div>` : `<p class="help">${esc(t.engine)} gives no word timings, so emphasis works through the text and exaggeration only.</p>`}
+      ${e.phonemes ? `<div class="ctl"><label>phonemes (IPA)</label><div class="help">Optional; replaces the text. ˈ main stress before a syllable, ˌ secondary, ː a longer sound. Small edits can change pitch and stress a lot: listen and compare.</div>
+        <textarea id="tw-ph" class="ipa" placeholder="(empty: read the text)">${esc(t.phonemes)}</textarea>
+        <div class="row"><button id="tw-getph">from the text</button><button data-ins="ˈ">ˈ</button><button data-ins="ˌ">ˌ</button><button data-ins="ː">ː</button><button id="tw-clearph">clear</button></div></div>` : ''}
+    </fieldset>
+    <div class="ctl"><label>why (optional)</label><input type="text" id="tw-why" placeholder="e.g. slower, warmer"></div>
+    <div class="go"><button class="primary" id="tw-go">Make take</button><button id="tw-ask">Ask Claude instead</button><button id="tw-close">Close</button></div>`;
+  const P = $('#pane-tweak');
+  P.querySelector('#tw-engine').onchange = ev => { t.engine = ev.target.value; t.settings = {...(t.engine === t.orig.engine ? t.orig.settings : S.engines[t.engine].settings)}; renderTweak(); };
+  P.querySelectorAll('[data-s]').forEach(inp => {
+    const upd = () => { const n = inp.dataset.s, c = e.controls[n];
+      t.settings[n] = c.kind === 'range' ? +inp.value : (inp.value === '' ? null : inp.value);
+      const lab = inp.closest('.ctl').querySelector('label span'); if (lab && c.kind === 'range') lab.textContent = inp.value;
+      inp.closest('.ctl').classList.toggle('changed', JSON.stringify(t.settings[n] ?? null) !== JSON.stringify(t.orig.settings[n] ?? e.settings[n] ?? null));
+      if (inp.dataset.pick !== undefined) { const tx = inp.parentNode.querySelector('input[type=text]'); if (tx) tx.value = inp.value; } };
+    inp.oninput = upd; inp.onchange = upd; inp.onkeydown = ev => ev.stopPropagation();
+  });
+  const txt = P.querySelector('#tw-text');
+  txt.oninput = () => { t.text = txt.value; }; txt.onkeydown = ev => ev.stopPropagation();
+  P.querySelectorAll('[data-tx]').forEach(b => b.onclick = () => {
+    const k = b.dataset.tx;
+    if (k === 'reset') t.text = l.text;
+    else t.text = t.text.replace(/\s*[,—]?\s*\[\[(.+?)\]\]/, (m, w) => k === 'comma' ? `, [[${w}]]` : k === 'dash' ? ` — [[${w}]]` : ` [[${w.toUpperCase()}]]`);
+    renderTweak();
+  });
+  const g = P.querySelector('#tw-gain'); if (g) g.oninput = () => { t.emphasis.gain_db = +g.value; g.closest('.ctl').querySelector('label span').textContent = g.value + ' dB'; };
+  const pz = P.querySelector('#tw-pause'); if (pz) pz.oninput = () => { t.emphasis.pause_ms = +pz.value; pz.closest('.ctl').querySelector('label span').textContent = pz.value + ' ms'; };
+  const ph = P.querySelector('#tw-ph');
+  if (ph) {
+    ph.oninput = () => { t.phonemes = ph.value; }; ph.onkeydown = ev => ev.stopPropagation();
+    P.querySelector('#tw-getph').onclick = async () => {
+      try { const r = await post('/api/phonemize', {engine: t.engine, settings: t.settings, text: t.text}); t.phonemes = r.phonemes; ph.value = r.phonemes; }
+      catch (err) { toast(err.message); } };
+    P.querySelector('#tw-clearph').onclick = () => { t.phonemes = ''; ph.value = ''; };
+    P.querySelectorAll('[data-ins]').forEach(b => b.onclick = () => { const s = ph.selectionStart; ph.value = ph.value.slice(0, s) + b.dataset.ins + ph.value.slice(ph.selectionEnd); t.phonemes = ph.value; ph.focus(); ph.selectionStart = ph.selectionEnd = s + 1; });
+  }
+  const ns = P.querySelector('#tw-newseed'); if (ns) ns.onchange = () => { t.newSeed = ns.checked; P.querySelector('#tw-seed').disabled = ns.checked; };
+  const sd = P.querySelector('#tw-seed'); if (sd) { sd.oninput = () => { t.seed = +sd.value; }; sd.onkeydown = ev => ev.stopPropagation(); }
+  P.querySelector('#tw-why').onkeydown = ev => ev.stopPropagation();
+  P.querySelector('#tw-go').onclick = makeTake;
+  P.querySelector('#tw-close').onclick = () => { tweak = null; showDrawer(null); };
+  P.querySelector('#tw-ask').onclick = () => openClaude(t.line, t.base);
+}
+async function makeTake() {
+  const t = tweak, e = S.engines[t.engine];
+  const changed = {}; for (const [k, v] of Object.entries(t.settings)) if (JSON.stringify(v) !== JSON.stringify(t.orig.settings[k])) changed[k] = v;
+  const body = {line: t.line, base: t.base, settings: t.engine === t.orig.engine ? changed : t.settings, note: $('#tw-why').value || undefined};
+  if (t.engine !== t.orig.engine) body.engine = t.engine;
+  if (t.text !== t.orig.text) body.text = t.text;
+  if (e.phonemes && (t.phonemes || '') !== (t.orig.phonemes || '')) body.phonemes = t.phonemes;
+  if (e.timed) body.emphasis = {gain_db: t.emphasis.gain_db, pause_ms: t.emphasis.pause_ms};
+  if (!e.deterministic && !t.newSeed) body.seed = t.seed;
+  try { await post('/api/variant', body); toast(`Making a new take of line ${t.line}…`); load(); }
+  catch (err) { toast(err.message); }
+}
+
+/* Claude: messages for the assistant connected through `tts-takes mcp` */
+function openClaude(line, variant) { showDrawer('claude'); renderClaude(line, variant); }
+function renderClaude(line, variant) {
+  const P = $('#pane-claude');
+  const keep = P.querySelector('#cl-text'); const draft = keep ? keep.value : '';
+  if (line === undefined && P._about) [line, variant] = P._about;
+  P._about = [line ?? null, variant ?? null];
+  const open = S.messages.filter(m => m.from === 'you' && !m.done);
+  P.innerHTML = `<h2>Talk to Claude</h2>
+    <p class="sub">Messages are kept in <code>takes/messages.json</code>. Claude Code reads them through <code>tts-takes mcp</code>
+      (see the README): in your Claude Code session say, for example, “look at my tts-takes messages”. Claude cannot hear;
+      it judges takes by their measurements, makes new takes, and answers here.</p>
+    <div class="ctl"><label>about</label><select id="cl-about"><option value="">the whole narration</option>
+      ${S.lines.map(l => `<option value="${esc(l.id)}" ${l.id === line ? 'selected' : ''}>line ${esc(l.id)}: ${esc(l.text.replace(/\[\[|\]\]/g, '').slice(0, 40))}</option>`).join('')}</select>
+      ${P._about[1] ? `<div class="help">take: ${esc(P._about[1])} · <a id="cl-novar" style="cursor:pointer;text-decoration:underline">any take</a></div>` : ''}</div>
+    <div class="ctl"><textarea id="cl-text" placeholder="e.g. Line 03 rushes the end; make two calmer takes and stress “born” more." style="min-height:5em">${esc(draft)}</textarea></div>
+    <div class="row"><button class="primary" id="cl-send">Send</button><span class="help" style="align-self:center">⌘↩ sends</span></div>
+    <div id="cl-thread"></div>`;
+  renderThread();
+  const tx = P.querySelector('#cl-text');
+  const send = async () => {
+    const text = tx.value.trim(); if (!text) return;
+    try { await post('/api/message', {text, line: P._about[0], variant: P._about[1]}); tx.value = ''; toast('Sent. Ask Claude Code to look at your tts-takes messages.'); await load(); renderClaude(); }
+    catch (err) { toast(err.message); }
+  };
+  tx.onkeydown = ev => { ev.stopPropagation(); if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) send(); };
+  P.querySelector('#cl-about').onchange = ev => { P._about = [ev.target.value || null, null]; renderClaude(); };
+  const nv = P.querySelector('#cl-novar'); if (nv) nv.onclick = () => { P._about[1] = null; renderClaude(); };
+  P.querySelector('#cl-send').onclick = send;
+  if (line !== undefined) tx.focus();
+}
+
+function renderThread() {
+  const T = $('#cl-thread'); if (!T) return;
+  const open = S.messages.filter(m => m.from === 'you' && !m.done);
+  T.innerHTML = `<h2 style="margin-top:1.2rem">${open.length ? open.length + ' waiting for Claude' : 'Nothing waiting'}</h2>
+    <div class="thread">${S.messages.slice().reverse().map(msgHtml).join('') || '<p class="sub">No messages yet.</p>'}</div>`;
+  bindMsgLinks(T);
+}
+
+/* ---------- live updates: takes made by Claude, the terminal or this page appear by themselves ---------- */
+async function poll() {
+  try {
+    const r = await (await fetch('/api/version')).json();
+    $('#busy').textContent = r.busy ? (r.busy.by === 'claude' ? 'Claude is making ' : 'Making ') + r.busy.what.join(', ') + '…' : '';
+    const typing = document.activeElement && document.activeElement.closest('#list') && document.activeElement.tagName === 'INPUT';  // a note being written
+    if ((r.version !== version || r.running) && !typing) await load();
+  } catch (e) { $('#busy').textContent = 'server not reachable'; }
+  setTimeout(poll, 1500);
+}
+
+/* ---------- keys ---------- */
 function go(i) {
   cur = Math.max(0, Math.min(S.lines.length - 1, i)); sel = 0; stop(); markSel();
   document.getElementById('L' + cur).scrollIntoView({block: 'center', behavior: 'smooth'});
 }
 document.addEventListener('keydown', e => {
-  if (!S || e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') return;
+  if (!S || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox' && e.target.type !== 'range')) return;
   const vs = variants(S.lines[cur]);
   if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); go(cur + 1); }
   else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); go(cur - 1); }
@@ -249,17 +492,20 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Enter') { if (vs[sel]) { doPick(cur, vs[sel]); go(cur + 1); } }
   else if (e.key === 'x') { const id = S.lines[cur].id; delete S.picks[id]; render(); markSel(); post('/api/pick', {line: id, variant: null}); }
   else if (e.key === 'n') { e.preventDefault(); doNote(cur, sel); }
-  else if (e.key === 'r') { if (vs[sel] && !S.deterministic[vs[sel].split('~')[0]]) doAgain(cur, vs[sel]); else toast('This engine reads a line the same way every time; change its settings in the config instead.'); }
+  else if (e.key === 't') { if (vs[sel]) openTweak(cur, vs[sel]); }
+  else if (e.key === 'c') { e.preventDefault(); openClaude(S.lines[cur].id, vs[sel] || null); }
+  else if (e.key === 'r') { if (vs[sel] && !(S.engines[info(S.lines[cur], vs[sel]).engine] || {}).deterministic) doAgain(cur, vs[sel]); else toast('This engine reads a line the same way every time: press t and change a setting instead.'); }
   else if (e.key === 'u') { const j = S.lines.findIndex((l, i) => i > cur && !S.picks[l.id]); if (j >= 0) go(j); else toast('Every later line has a pick'); }
+  else if (e.key === 'Escape') showDrawer(null);
   else if (e.key === '?') $('#help').classList.toggle('hide');
 });
 $('#helpbtn').onclick = () => $('#help').classList.toggle('hide');
 $('#export').onclick = async () => {
-  const r = await post('/api/export', {});
-  toast(r.error ? 'Export failed: ' + r.error : `Exported ${r.count} line(s) to ${r.dest}` + (r.missing.length ? ` – ${r.missing.length} without a pick` : ''));
+  try { const r = await post('/api/export', {}); toast(`Exported ${r.count} line(s) to ${r.dest}` + (r.missing.length ? ` – ${r.missing.length} without a pick` : '')); }
+  catch (e) { toast('Export failed: ' + e.message); }
 };
 window.addEventListener('resize', () => document.querySelectorAll('canvas').forEach(c => draw(c, 0)));
-load();
+load().then(poll);
 </script>
 </body>
 </html>

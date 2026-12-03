@@ -75,6 +75,7 @@ class Project:
             self.lines = parse_script(f.read())
         for l in self.lines:
             l['spoken'] = spoken(l['text'], self.pronounce)
+            l['marks'] = [spoken(m, self.pronounce) for m in re.findall(r'\[\[(.+?)\]\]', l['text'])]
         self.takes = self._takes(c.get('takes', []))
 
     def path(self, p):
@@ -95,18 +96,17 @@ class Project:
             seeds = sp.pop('seeds', None) or [sp.pop('seed', 7)]
             sp.pop('seed', None)
             note = sp.pop('note', '')
+            emphasis = sp.pop('emphasis', {})
             unknown = set(sp) - set(cls.settings)
             if unknown:
                 raise SystemExit(f'take "{name}": {eng} has no setting {", ".join(sorted(unknown))} '
                                  f'(it has: {", ".join(cls.settings)})')
             settings = {**cls.settings, **sp}
-            if settings.get('ref') and not settings['ref'].startswith('kokoro:'):
-                settings['ref'] = self.path(settings['ref'])
             for seed in seeds:
                 n = name if len(seeds) == 1 else f'{name}-s{seed}'
                 if n in out:
                     raise SystemExit(f'take name "{n}" is used twice')
-                out[n] = {'name': n, 'engine': eng, 'settings': settings, 'seed': int(seed), 'note': note}
+                out[n] = {'name': n, 'engine': eng, 'settings': settings, 'seed': int(seed), 'note': note, 'emphasis': emphasis}
         return out
 
     # --- session state on disk -------------------------------------------------------------------------------------
@@ -119,6 +119,33 @@ class Project:
                 return json.load(f)
         except FileNotFoundError:
             return default
+
+    def update(self, name, default, fn):
+        """Read, change and write one state file under a lock, so the page and Claude never overwrite each other."""
+        import fcntl
+        os.makedirs(self.out, exist_ok=True)
+        with open(self.file('.lock'), 'w') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            data = self.load(name, default)
+            result = fn(data)
+            self.save(name, data)
+            return result
+
+    def line(self, line_id):
+        l = next((l for l in self.lines if l['id'] == line_id), None)
+        if l is None:
+            raise SystemExit(f'no line "{line_id}" in the script')
+        return l
+
+    def version(self):
+        """Changes whenever the script, the config or any state file changes (the page polls this)."""
+        parts = []
+        for f in (self.config_path, self.script_path, *(self.file(n) for n in ('takes.json', 'picks.json', 'notes.json', 'messages.json'))):
+            try:
+                parts.append(str(os.stat(f).st_mtime_ns))
+            except FileNotFoundError:
+                parts.append('-')
+        return '.'.join(parts)
 
     def save(self, name, data):
         os.makedirs(self.out, exist_ok=True)

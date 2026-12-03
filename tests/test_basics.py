@@ -39,6 +39,38 @@ def test_trim():
     assert 200 < len(trim(x, sr)) < 400
 
 
+def test_emphasis_span_and_pause():
+    from tts_takes.worker import emphasize, find_span, words_from_timings
+    ph = 'jʊɹ fˈeɪs.'
+    t = [(c, i * 0.1, (i + 1) * 0.1) for i, c in enumerate(ph)]
+    words = words_from_timings(t)
+    assert [w[0] for w in words] == ['jʊɹ', 'fˈeɪs.']
+    gap, a, b = find_span(words, 'fˈeɪs')
+    assert (round(gap, 1), round(a, 1), round(b, 1)) == (0.3, 0.4, 0.9)
+    sr = 1000
+    x = np.full(1000, 0.1, np.float32)
+    y = emphasize(x, sr, gap, a, b, gain_db=6, pause_ms=200)
+    assert len(y) == 1200 and abs(y[700] / 0.1 - 10 ** (6 / 20)) < 0.01
+
+
+def test_mcp_handshake():
+    import io, json
+    from tts_takes import mcp
+    lines = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}},
+             {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+             {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}]
+    stdin, stdout = sys.stdin, sys.stdout
+    sys.stdin, sys.stdout = io.StringIO('\n'.join(json.dumps(l) for l in lines) + '\n'), io.StringIO()
+    out = sys.stdout
+    try:
+        mcp.serve('unused.toml')
+    finally:
+        sys.stdin, sys.stdout = stdin, stdout
+    replies = [json.loads(l) for l in out.getvalue().splitlines()]
+    assert replies[0]['result']['serverInfo']['name'] == 'tts-takes'
+    assert 'make_take' in [t['name'] for t in replies[1]['result']['tools']]
+
+
 if __name__ == '__main__':
     for k, f in list(globals().items()):
         if k.startswith('test_'):
