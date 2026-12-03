@@ -39,21 +39,20 @@ def doctor(config_path):
             continue
         print(f'\n{name}')
         try:
-            py = engine_python(project, name) if project else None
+            py = engine_python(project, name)  # also without a config: the lookup does not need one
         except SystemExit as e:
             problems += 1
             _line(NO, str(e), f'install it: see README, "Install" ({name})')
             continue
-        if py:
-            r = subprocess.run(
-                [py, '-c', f'import {"kokoro_onnx" if name == "kokoro" else "chatterbox"}'], capture_output=True, text=True
-            )
-            if r.returncode == 0:
-                _line(OK, f'installed ({py if py != sys.executable else "this Python"})')
-            else:
-                problems += 1
-                _line(NO, f'not importable in {py}', f'reinstall: uv pip install --python {py} -e ".[{name}]"')
-                continue
+        r = subprocess.run(
+            [py, '-c', f'import {"kokoro_onnx" if name == "kokoro" else "chatterbox"}'], capture_output=True, text=True
+        )
+        if r.returncode == 0:
+            _line(OK, f'installed ({py if py != sys.executable else "this Python"})')
+        else:
+            problems += 1
+            _line(NO, f'not importable in {py}', f'reinstall: uv pip install --python {py} -e ".[{name}]"')
+            continue
         opts = project.engine_opts.get(name, {}) if project else {}
         if name == 'kokoro':
             e = engine_class('kokoro')(opts)

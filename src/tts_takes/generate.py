@@ -33,10 +33,12 @@ MODULES = {'kokoro': 'kokoro_onnx', 'chatterbox': 'chatterbox'}
 
 def engine_python(project, engine):
     """Which Python runs an engine: the config's `python`, then $TTS_TAKES_<ENGINE>_PYTHON, then this Python if it has
-    the engine installed, then .venv-<engine> in the folder tts-takes was installed from (an editable install)."""
-    py = project.engine_opts.get(engine, {}).get('python') or os.environ.get(f'TTS_TAKES_{engine.upper()}_PYTHON')
+    the engine installed, then .venv-<engine> in the folder tts-takes was installed from (an editable install).
+    `project` may be None (`doctor` without a config): then only the environment variable and the lookup apply."""
+    opts = project.engine_opts.get(engine, {}) if project else {}
+    py = opts.get('python') or os.environ.get(f'TTS_TAKES_{engine.upper()}_PYTHON')
     if py:
-        py = project.path(py)
+        py = project.path(py) if project else os.path.abspath(os.path.expanduser(py))
         if not os.path.exists(py):
             raise SystemExit(f'{engine}: no Python at {py}')
         return py

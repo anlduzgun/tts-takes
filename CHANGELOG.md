@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `tts-takes doctor` no longer crashes in a folder without `tts-takes.toml`: it now finds each engine's Python
+  (`TTS_TAKES_<ENGINE>_PYTHON`, then `.venv-<engine>`) without a config too, and reports whether it is installed.
+
 ## 0.3.0
 
 - The notebook: Claude's answers on the page carry buttons that play the takes it made, compare each with the take it

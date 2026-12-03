@@ -98,6 +98,29 @@ def test_notebook_messages(tmp_path):
     assert messages.all_messages(p)[1]['takes'] == ['k~2'] and messages.all_messages(p)[1]['answers'] == [q]
 
 
+def test_doctor_without_config(tmp_path):
+    """`tts-takes doctor` where there is no tts-takes.toml must report, not crash (it used to pass None as the
+    engine's Python to subprocess). The engines' Python is pinned to this one so the result does not depend on what
+    is installed: an engine missing here is reported as a problem."""
+    import contextlib
+    import io
+
+    from tts_takes.doctor import doctor
+
+    env = {'TTS_TAKES_KOKORO_PYTHON': sys.executable, 'TTS_TAKES_CHATTERBOX_PYTHON': sys.executable}
+    saved = {k: os.environ.get(k) for k in [*env, 'TTS_TAKES_CHATTERBOX_DIR']}
+    os.environ.update(env)
+    os.environ.pop('TTS_TAKES_CHATTERBOX_DIR', None)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            problems = doctor(str(tmp_path / 'tts-takes.toml'))
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    assert isinstance(problems, int)
+    assert 'no config at' in out.getvalue() and '\nchatterbox' in out.getvalue()
+
+
 if __name__ == '__main__':
     import pathlib
     import tempfile
