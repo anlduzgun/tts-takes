@@ -44,7 +44,8 @@ def idle_seconds():
 
 
 def _config(spec, options):
-    return {'adapter': spec.adapter, 'options': {k: v for k, v in (options or {}).items() if k != 'python'}, 'spec': spec.data}
+    opts = {k: v for k, v in (options or {}).items() if k != 'python'}
+    return {'adapter': spec.adapter, 'folder': spec.folder, 'options': opts, 'spec': spec.data}
 
 
 def _key(python, config):

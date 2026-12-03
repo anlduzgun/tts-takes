@@ -212,24 +212,36 @@ included when you wrote one.
 
 ## Adding an engine
 
-An engine has two parts:
+```bash
+tts-takes engines                 # what there is: added or not, running or not
+tts-takes engine add kokoro       # from the catalog, or: tts-takes engine add path/to/my-engine/
+tts-takes engine update kokoro    # newer description, adapter and packages
+tts-takes engine remove kokoro    # its model files stay in ~/.cache
+```
 
-- **A description**, `engine.toml`: its settings with defaults, how the page's sliders and Claude may change them, what
-  it can do (seed, word timings, phonemes, a list of voices), the packages it needs and where its model files are. The
-  main tts-takes process reads only this, so it never imports an engine's code. See
-  [`src/tts_takes/catalog/kokoro.toml`](src/tts_takes/catalog/kokoro.toml) for every field.
-- **An adapter**, a small class: `load()` once, then `synth(text, settings, seed, phonemes=None)` returns a mono float32
-  array and a sample rate (and, if the engine can, the timing of every phoneme, which turns on emphasis). See
-  [`src/tts_takes/engines/kokoro.py`](src/tts_takes/engines/kokoro.py). It subclasses `tts_takes_engine.Engine` and
-  gets the description as `self.spec`, so it need not hard-code its model files. It runs in the engine's own
-  long-lived process and environment, which needs only the small `tts_takes_engine` package, not tts-takes itself.
-  tts-takes talks to that process in JSON lines; the protocol is described in
-  [`src/tts_takes_engine/host.py`](src/tts_takes_engine/host.py).
+`engine add` copies the engine's folder to `~/.tts-takes/engines/<name>/` (set `TTS_TAKES_HOME` to move it) and makes
+its own Python environment there with [uv](https://docs.astral.sh/uv/), after showing what it installs and under which
+licence. Model files are still downloaded only on first use, after asking. The folder's files are yours to edit;
+`engine update` keeps your copies as `.bak` when the catalog has newer ones.
 
-tts-takes looks for a description in `~/.tts-takes/engines/<name>/engine.toml` (set `TTS_TAKES_HOME` to move that
-folder), then in its own [`catalog/`](src/tts_takes/catalog/) (Kokoro and Chatterbox). An engine named in a take as
-`engine = "mypackage.module:MyEngine"` without a description still works: its class attributes (`settings`,
-`controls`, `deterministic`, `timed`, `phonemes`) are read instead.
+An engine is a folder with two files:
+
+- **`engine.toml`**, its description: its settings with defaults, how the page's sliders and Claude may change them,
+  what it can do (seed, word timings, phonemes, a list of voices), the packages it needs and its model files (with
+  sizes and SHA-256 sums, which tts-takes checks when it downloads them). The main tts-takes process reads only this,
+  so it never imports an engine's code. See [`catalog/kokoro/engine.toml`](src/tts_takes/catalog/kokoro/engine.toml)
+  for every field.
+- **`adapter.py`**, a small class: `load()` once, then `synth(text, settings, seed, phonemes=None)` returns a mono
+  float32 array and a sample rate (and, if the engine can, the timing of every phoneme, which turns on emphasis). See
+  [`catalog/kokoro/adapter.py`](src/tts_takes/catalog/kokoro/adapter.py). It subclasses `tts_takes_engine.Engine` and
+  gets the description as `self.spec`. It runs in the engine's own long-lived process and environment, which needs only
+  the small [`tts-takes-engine`](engine/) package, not tts-takes itself. tts-takes talks to that process in JSON lines;
+  the protocol is described in [`engine/src/tts_takes_engine/host.py`](engine/src/tts_takes_engine/host.py).
+
+tts-takes finds an engine's description in `~/.tts-takes/engines/<name>/`, then in its own
+[`catalog/`](src/tts_takes/catalog/). An engine named in a take as `engine = "mypackage.module:MyEngine"` without a
+description still works: its class attributes (`settings`, `controls`, `deterministic`, `timed`, `phonemes`) are read
+instead.
 
 ## Voices, consent and the watermark
 

@@ -3,7 +3,9 @@
     python -m tts_takes_engine serve SOCKET CONFIG_JSON [--idle SECONDS]
     python -m tts_takes_engine stdio CONFIG_JSON
 
-CONFIG_JSON is {"adapter": "package.module:Class", "options": {...}, "spec": {...engine.toml...}}.
+CONFIG_JSON is {"adapter": "module:Class", "folder": "/the/engine/folder", "options": {...}, "spec": {...engine.toml...}}.
+The folder (with engine.toml and the adapter's module) goes first on the import path; it may be null for an adapter that
+is an installed package.
 
 `serve` listens on a Unix socket, so every program working on narration (the page, Claude's MCP server, the terminal)
 shares one process per engine and the model is loaded once. It exits after SECONDS without any connection (default
@@ -46,6 +48,8 @@ class Host:
     def __init__(self, config):
         self.config = config
         self.spec = config.get('spec') or {}
+        if config.get('folder'):
+            sys.path.insert(0, config['folder'])
         cls = te.load_class(config['adapter'])
         self.engine = cls(config.get('options') or {})
         self.engine.spec = self.spec

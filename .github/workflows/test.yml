@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       # The engines (and their gigabytes of models) are not installed here: the tests cover everything around them.
-      - run: pip install -e . pytest ruff
-      - run: ruff check src tests
-      - run: ruff format --check src tests
+      - run: pip install -e ./engine -e . pytest ruff
+      - run: ruff check src engine tests
+      - run: ruff format --check src engine tests
       - run: pytest -q

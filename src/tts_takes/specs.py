@@ -4,11 +4,12 @@ An engine's code (its adapter) runs in the engine's own Python environment, whic
 import. Everything the main process needs to know about an engine (its settings with defaults, how the page and Claude
 may change them, what it can do, where its model files are) is in a TOML description instead:
 
-1. `$TTS_TAKES_HOME/engines/<name>/engine.toml` (default home `~/.tts-takes`), for engines added by the user;
-2. `catalog/<name>.toml` shipped with tts-takes (Kokoro and Chatterbox);
+1. `$TTS_TAKES_HOME/engines/<name>/engine.toml` (default home `~/.tts-takes`): engines added with `tts-takes engine add`;
+2. `catalog/<name>/engine.toml` shipped with tts-takes (Kokoro and Chatterbox), which `engine add` copies from;
 3. an engine named in a config as "package.module:Class" with no description: its class is imported and read, as before.
 
-See catalog/kokoro.toml for the fields.
+An engine is a folder: engine.toml and the adapter it names ("adapter:KokoroEngine" is adapter.py in that folder, which
+the engine process puts first on its import path). See catalog/kokoro/engine.toml for the fields.
 """
 
 import os
@@ -34,8 +35,8 @@ class EngineSpec:
     """One engine's description. `defaults`, `controls`, `deterministic`, `timed` and `phonemes` mean what the
     attributes of the same names (`settings` for `defaults`) mean on an engine class (see engines/__init__.py)."""
 
-    def __init__(self, data, source):
-        self.data, self.source = data, source
+    def __init__(self, data, source, folder=None):
+        self.data, self.source, self.folder = data, source, folder
         self.name = data['name']
         self.title = data.get('title', self.name)
         self.adapter = data.get('adapter', '')
@@ -108,12 +109,11 @@ def find(name):
     if key in _cache:
         return _cache[key]
     spec = None
-    installed = os.path.join(home(), 'engines', name, 'engine.toml')
-    if '/' not in name and ':' not in name and os.path.exists(installed):
-        with open(installed, 'rb') as f:
-            spec = EngineSpec(tomllib.load(f), installed)
-    elif '/' not in name and ':' not in name and _catalog().joinpath(f'{name}.toml').is_file():
-        spec = EngineSpec(tomllib.loads(_catalog().joinpath(f'{name}.toml').read_text(encoding='utf-8')), f'catalog/{name}.toml')
+    plain = '/' not in name and ':' not in name and name not in ('', '.', '..')
+    if plain and os.path.exists(installed_toml(name)):
+        spec = read(os.path.dirname(installed_toml(name)))
+    elif plain and catalog_folder(name):
+        spec = read(catalog_folder(name), f'catalog/{name}')
     elif ':' in name:
         from .engines import load_class
 
@@ -126,9 +126,26 @@ def find(name):
     return spec
 
 
+def installed_toml(name):
+    return os.path.join(home(), 'engines', name, 'engine.toml')
+
+
+def catalog_folder(name):
+    """The folder of a catalog engine (engine.toml + adapter), or None."""
+    d = _catalog().joinpath(name)
+    return str(d) if d.joinpath('engine.toml').is_file() else None
+
+
+def read(folder, source=None):
+    """The description in folder/engine.toml."""
+    path = os.path.join(folder, 'engine.toml')
+    with open(path, 'rb') as f:
+        return EngineSpec(tomllib.load(f), source or path, folder)
+
+
 def known():
     """Names of the engines that have a description: the catalog's, then the ones added under the home folder."""
-    names = [p.name[: -len('.toml')] for p in _catalog().iterdir() if p.name.endswith('.toml')]
+    names = [p.name for p in _catalog().iterdir() if p.joinpath('engine.toml').is_file()]
     d = os.path.join(home(), 'engines')
     if os.path.isdir(d):
         names += [n for n in os.listdir(d) if os.path.exists(os.path.join(d, n, 'engine.toml'))]

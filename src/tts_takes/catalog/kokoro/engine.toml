@@ -2,7 +2,7 @@
 # environment). Settings, controls and capabilities here are what the page, the config check and Claude see.
 name = "kokoro"
 title = "Kokoro 82M (ONNX)"
-adapter = "tts_takes.engines.kokoro:KokoroEngine"
+adapter = "adapter:KokoroEngine"   # adapter.py in this folder, imported in the engine's own process
 about = """Fast, 54 built-in voices in nine languages, has a speed setting. Has no seed: the same settings give the same
 reading every time. Gives the timing of every sound, so it supports emphasis, and can read phonemes."""
 languages = ["en-us", "en-gb", "es", "fr-fr", "hi", "it", "ja", "pt-br", "cmn"]

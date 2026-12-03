@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `tts-takes engine add NAME|FOLDER` installs an engine under `~/.tts-takes/engines/<name>/` (`TTS_TAKES_HOME`) in its
+  own environment, made with uv, after showing what it installs and its licence; `engine remove` and `engine update`
+  (which keeps your edited files as `.bak`) go with it. Added engines are found before the old `.venv-<engine>`
+  folders; `tts-takes engines` shows which is used. `engines stop` is now `engine stop`.
+- An engine is now a folder: `engine.toml` and `adapter.py` (Kokoro and Chatterbox in `catalog/`).
+- Model files listed in a description are downloaded in one place, after asking, and checked against their SHA-256
+  (Kokoro's adapter no longer downloads anything itself).
+- `tts-takes-engine` is its own small project in `engine/`, installed into each engine's environment. With pip:
+  `pip install -e ./engine -e .`; uv finds it by itself.
 - Each engine now runs as one long-lived process that keeps its model loaded, shared by the page, Claude's MCP server
   and the terminal (over a local socket). Only the first take waits for the model; Chatterbox's second run of the same
   command took 7 s instead of 32 s. It stops after 10 minutes without use (`TTS_TAKES_ENGINE_IDLE`).

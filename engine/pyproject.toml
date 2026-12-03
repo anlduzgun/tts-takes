@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tts-takes-engine"
+version = "0.1.0"
+description = "The part of tts-takes that runs inside a speech engine's own environment: the adapter base class and the engine process."
+license = { text = "MIT" }
+requires-python = ">=3.10,<3.14"
+dependencies = ["numpy", "soundfile"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

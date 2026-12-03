@@ -8,7 +8,8 @@ import subprocess
 import sys
 
 from .generate import list_voices
-from .specs import find, known
+from .manage import venv_python
+from .specs import catalog_folder, find, known
 
 OK, NO, WARN = 'ok ', 'NO ', ' ! '
 
@@ -83,15 +84,19 @@ def doctor(config_path):
             py = engine_python(project, name)  # also without a config: the lookup does not need one
         except SystemExit as e:
             problems += 1
-            _line(NO, str(e), f'install it: see README, "Install" ({name})')
+            _line(NO, str(e), f'tts-takes engine add {name}' if catalog_folder(name) else '')
             continue
         module = spec.runtime.get('module') or spec.adapter.partition(':')[0]
         r = subprocess.run([py, '-c', f'import {module}'], capture_output=True, text=True)
         if r.returncode == 0:
-            _line(OK, f'installed ({py if py != sys.executable else "this Python"})')
+            added = py == venv_python(name)
+            _line(OK, 'added (' + os.path.dirname(os.path.dirname(os.path.dirname(py))) + ')' if added else f'installed in {py}')
+            if not added and catalog_folder(name):
+                _line(WARN, 'not added under ~/.tts-takes yet (still works)', f'optional: tts-takes engine add {name}')
         else:
             problems += 1
-            _line(NO, f'not importable in {py}', f'reinstall: uv pip install --python {py} -e ".[{name}]"')
+            fix = f'tts-takes engine update {name}' if py == venv_python(name) else f'tts-takes engine add {name}'
+            _line(NO, f'not importable in {py}', fix)
             continue
         opts = project.engine_opts.get(name, {}) if project else {}
         problems += _models(spec, opts, py, project)

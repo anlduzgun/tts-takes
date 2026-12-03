@@ -7,7 +7,9 @@
   tts-takes export [CONFIG] [--to DIR]    copy the picked takes and write manifest.json
   tts-takes status [CONFIG]               lines, takes and picks so far
   tts-takes voices                        the built-in Kokoro voices
-  tts-takes engines [stop [NAME]]         the engines, and which are running (stop: free their memory)
+  tts-takes engines                       the engines: added or not, running or not
+  tts-takes engine add NAME|FOLDER        install an engine under ~/.tts-takes in its own environment (uses uv)
+  tts-takes engine remove|update NAME     remove or refresh one; `engine stop [NAME]` frees running engines' memory
   tts-takes watermark FILE...             check files for Chatterbox's Perth watermark
   tts-takes doctor [CONFIG]               what is installed and what is missing
   tts-takes connect-claude [CONFIG]       let Claude Code read the notebook (writes .mcp.json)
@@ -108,13 +110,11 @@ def cmd_voices(a):
 
 
 def cmd_engines(a):
-    from .engine_client import idle_seconds, running, stop
+    from .engine_client import idle_seconds, running
+    from .generate import engine_python
+    from .manage import venv_python
     from .specs import find, known
 
-    if a.action == 'stop':
-        n = stop(a.name)
-        print(f'stopped {n} engine process(es)' if n else 'no engine process was running')
-        return
     procs = running()
     for name in known():
         s = find(name)
@@ -123,13 +123,31 @@ def cmd_engines(a):
         state = ', '.join(f'running (pid {p["pid"]}, for {(time.time() - p["started"]) / 60:.0f} min)' for p in mine)
         print(f'{name:<12} {s.title}')
         print(f'{"":<12} {", ".join(s.languages) or "-"}; {", ".join(caps) or "no seed"}; {s.source}')
-        if state:
-            print(f'{"":<12} {state}')
+        try:
+            py = engine_python(None, name)
+            where = 'added' if py == venv_python(name) else f'in {py}'
+        except SystemExit:
+            where = f'not installed: tts-takes engine add {name}'
+        print(f'{"":<12} {where}' + (f'; {state}' if state else ''))
     idle = idle_seconds()
     print(
         f'\nAn engine process keeps its model loaded and stops after {idle / 60:g} min without use '
-        '(TTS_TAKES_ENGINE_IDLE, in seconds). `tts-takes engines stop` stops them now.'
+        '(TTS_TAKES_ENGINE_IDLE, in seconds). `tts-takes engine stop` stops them now.'
     )
+
+
+def cmd_engine(a):
+    from . import manage
+
+    if a.action == 'stop':
+        from .engine_client import stop
+
+        n = stop(a.name)
+        print(f'stopped {n} engine process(es)' if n else 'no engine process was running')
+        return
+    if not a.name:
+        raise SystemExit(f'tts-takes engine {a.action} needs a name' + (' or a folder' if a.action == 'add' else ''))
+    getattr(manage, a.action)(a.name, yes=a.yes)
 
 
 def cmd_watermark(a):
@@ -210,10 +228,14 @@ def main(argv=None):
     s = sub.add_parser('voices', help='list the built-in Kokoro voices')
     s.set_defaults(fn=cmd_voices)
 
-    s = sub.add_parser('engines', help='the engines, and which are running')
-    s.add_argument('action', nargs='?', choices=['stop'], help='stop running engine processes (frees their memory)')
-    s.add_argument('name', nargs='?', help='only this engine')
+    s = sub.add_parser('engines', help='the engines: added or not, running or not')
     s.set_defaults(fn=cmd_engines)
+
+    s = sub.add_parser('engine', help='add, remove, update or stop an engine')
+    s.add_argument('action', choices=['add', 'remove', 'update', 'stop'])
+    s.add_argument('name', nargs='?', help='an engine name (add: or a folder with an engine.toml); stop: all if omitted')
+    s.add_argument('--yes', action='store_true', help='do not ask')
+    s.set_defaults(fn=cmd_engine)
 
     s = sub.add_parser('watermark', help="check files for Chatterbox's Perth watermark")
     s.add_argument('files', nargs='+')

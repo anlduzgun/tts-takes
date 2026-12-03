@@ -13,6 +13,7 @@ import pytest
 import soundfile as sf
 
 SRC = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'src'))
+ENGINE_SRC = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'engine', 'src'))
 sys.path.insert(0, SRC)
 from tts_takes import engine_client  # noqa: E402
 from tts_takes.specs import find  # noqa: E402
@@ -59,7 +60,7 @@ def env(tmp_path, monkeypatch):
     run = tempfile.mkdtemp(prefix='ttst-', dir='/tmp' if os.path.isdir('/tmp') else None)  # socket paths must be short
     monkeypatch.setenv('TTS_TAKES_RUN', run)
     monkeypatch.setenv('TTS_TAKES_HOME', str(tmp_path / 'home'))
-    monkeypatch.setenv('PYTHONPATH', os.pathsep.join([str(tmp_path), SRC]))
+    monkeypatch.setenv('PYTHONPATH', os.pathsep.join([str(tmp_path), SRC, ENGINE_SRC]))
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.delenv('TTS_TAKES_YES', raising=False)
     monkeypatch.delenv('FAKE_NEEDS_DOWNLOAD', raising=False)

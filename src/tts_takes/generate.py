@@ -28,8 +28,9 @@ def ref_file(project, ref):
 
 
 def engine_python(project, engine):
-    """Which Python runs an engine: the config's `python`, then $TTS_TAKES_<ENGINE>_PYTHON, then this Python if it has
-    the engine installed, then .venv-<engine> in the folder tts-takes was installed from (an editable install).
+    """Which Python runs an engine: the config's `python`, then $TTS_TAKES_<ENGINE>_PYTHON, then the environment
+    `tts-takes engine add` made (~/.tts-takes/engines/<engine>/venv), then this Python if it has the engine installed,
+    then .venv-<engine> in the folder tts-takes was installed from (the layout before `engine add`).
     `project` may be None (`doctor` without a config): then only the environment variable and the lookup apply."""
     opts = project.engine_opts.get(engine, {}) if project else {}
     py = opts.get('python') or os.environ.get(f'TTS_TAKES_{engine.upper()}_PYTHON')
@@ -37,6 +38,11 @@ def engine_python(project, engine):
         py = project.path(py) if project else os.path.abspath(os.path.expanduser(py))
         if not os.path.exists(py):
             raise SystemExit(f'{engine}: no Python at {py}')
+        return py
+    from .manage import venv_python
+
+    py = venv_python(engine)
+    if py:  # added with `tts-takes engine add`
         return py
     mod = find(engine).runtime.get('module')
     if mod is None or importlib.util.find_spec(mod):
@@ -49,7 +55,7 @@ def engine_python(project, engine):
         if os.path.exists(cand):
             return cand
     raise SystemExit(
-        f'{engine} is not installed in this Python. Install it (see the README) or set `python` under '
+        f'{engine} is not installed. Add it with `tts-takes engine add {engine}`, or set `python` under '
         f'[engines.{engine}] in the config.'
     )
 
@@ -74,6 +80,9 @@ def run_engine(project, engine, jobs, log=print):
         + ('' if proc.python == sys.executable else f' (using {os.path.relpath(proc.python, project.root)})')
     )
     ask, say = terminal_asker(log), (lambda m: log(f'[{engine}] {m}'))
+    from .models import ensure
+
+    ensure(proc.spec, project.engine_opts.get(engine, {}), ask, say)  # plain model files, asked and checked here
     conn = proc.connect()
     try:
         r = proc.call('load', on_log=say, on_ask=ask, conn=conn)

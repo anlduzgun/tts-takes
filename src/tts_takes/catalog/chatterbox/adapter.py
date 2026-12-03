@@ -9,12 +9,11 @@ audio, the watermark is applied again, and `tts-takes watermark FILE` checks any
 import os
 
 import numpy as np
-
 from tts_takes_engine import Engine, ask, log
 
 
 class ChatterboxEngine(Engine):
-    name = 'chatterbox'  # settings, controls, capabilities and model files: catalog/chatterbox.toml
+    name = 'chatterbox'  # settings, controls, capabilities and model files: engine.toml next to this file
 
     def load(self):
         os.environ.setdefault('PYTORCH_ENABLE_MPS_FALLBACK', '1')
@@ -35,12 +34,14 @@ class ChatterboxEngine(Engine):
             from huggingface_hub import try_to_load_from_cache
 
             if any(not isinstance(try_to_load_from_cache(repo, f), str) for f in weights):
+                size = m.get('size', '')
                 if not ask(
-                    'Chatterbox needs its weights (about 3 GB) from https://huggingface.co/%s (licence: MIT). '
-                    'They go into the Hugging Face cache (HF_HOME). Download?' % repo
+                    f'Chatterbox needs its weights ({size}) from https://huggingface.co/{repo} '
+                    f'(licence: {self.spec.get("license", "see the model card")}). '
+                    'They go into the Hugging Face cache (HF_HOME). Download?'
                 ):
                     raise SystemExit('Chatterbox weights missing; nothing downloaded.')
-                log('downloading the Chatterbox weights (about 3 GB); this takes a while')
+                log(f'downloading the Chatterbox weights ({size}); this takes a while')
             self.model = ChatterboxTTS.from_pretrained(dev)
         self.watermarker = perth.PerthImplicitWatermarker()
 

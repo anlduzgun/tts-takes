@@ -21,7 +21,7 @@ def home(tmp_path, monkeypatch):
 def test_shipped_engines(home):
     assert specs.known()[:2] == ['kokoro', 'chatterbox']
     k = specs.find('kokoro')
-    assert k.adapter == 'tts_takes.engines.kokoro:KokoroEngine'
+    assert k.adapter == 'adapter:KokoroEngine' and os.path.exists(os.path.join(k.folder, 'adapter.py'))
     assert k.defaults == {'voice': 'af_heart', 'speed': 1.0, 'lang': None, 'sentence_pause': 0.25, 'clause_pause': 0.1}
     assert list(k.controls) == ['voice', 'speed', 'sentence_pause', 'clause_pause', 'lang']
     assert k.controls['lang']['options'][0] is None  # "" in TOML means no value
