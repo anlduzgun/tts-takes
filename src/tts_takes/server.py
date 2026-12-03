@@ -1,4 +1,5 @@
 """The local listening page: a small HTTP server on 127.0.0.1 that serves the page, the audio and a JSON API."""
+
 import glob
 import json
 import mimetypes
@@ -22,8 +23,13 @@ def engines_info(project):
     out = {}
     for name in ENGINES:
         c = engine_class(name)
-        info = {'settings': c.settings, 'controls': c.controls, 'deterministic': c.deterministic, 'timed': c.timed,
-                'phonemes': c.phonemes}
+        info = {
+            'settings': c.settings,
+            'controls': c.controls,
+            'deterministic': c.deterministic,
+            'timed': c.timed,
+            'phonemes': c.phonemes,
+        }
         if name == 'kokoro':
             info['voices'] = c(project.engine_opts.get('kokoro', {})).list_voices()
         out[name] = info
@@ -45,7 +51,7 @@ def ref_choices(project):
 class State:
     def __init__(self, config_path):
         self.config_path = config_path
-        self.jobs = []          # {'id', 'line', 'base', 'status', 'message', 'result'}
+        self.jobs = []  # {'id', 'line', 'base', 'status', 'message', 'result'}
         self.lock = threading.Lock()
 
     def project(self):
@@ -54,10 +60,21 @@ class State:
     def snapshot(self):
         p = self.project()
         ensure_measured(p)
-        return {'title': p.cfg.get('title') or os.path.basename(p.root), 'target_lufs': p.target_lufs, 'version': p.version(),
-                'lines': p.lines, 'takes': p.takes, 'engines': engines_info(p), 'refs': ref_choices(p),
-                'files': p.load('takes.json', {}), 'picks': p.load('picks.json', {}), 'notes': p.load('notes.json', {}),
-                'messages': messages.all_messages(p), 'jobs': self.jobs[-30:]}
+        return {
+            'title': p.cfg.get('title') or os.path.basename(p.root),
+            'target_lufs': p.target_lufs,
+            'version': p.version(),
+            'lines': p.lines,
+            'takes': p.takes,
+            'engines': engines_info(p),
+            'refs': ref_choices(p),
+            'files': p.load('takes.json', {}),
+            'picks': p.load('picks.json', {}),
+            'notes': p.load('notes.json', {}),
+            'hidden': p.load('hidden.json', {}),
+            'messages': messages.all_messages(p),
+            'jobs': self.jobs[-30:],
+        }
 
     def start(self, line, base, **kw):
         job = {'id': len(self.jobs) + 1, 'line': line, 'base': base, 'status': 'queued', 'message': '', 'result': None}
@@ -66,12 +83,15 @@ class State:
         def work():
             job['status'] = 'running'
             try:
-                job['result'] = make_variant(self.project(), line, base, by='page', log=lambda m: job.__setitem__('message', m), **kw)
+                job['result'] = make_variant(
+                    self.project(), line, base, by='page', log=lambda m: job.__setitem__('message', m), **kw
+                )
                 job['status'] = 'done'
             except BaseException as e:  # SystemExit from a bad setting included
                 job['status'] = 'failed'
                 job['message'] = str(e)[-600:]
                 traceback.print_exc()
+
         threading.Thread(target=work, daemon=True).start()
         return job
 
@@ -102,8 +122,15 @@ def handler(state):
                     running = any(j['status'] in ('queued', 'running') for j in state.jobs)
                     pr = state.project()
                     busy = pr.load('.busy.json', None)
-                    return self.send(200, {'version': pr.version(), 'running': running, 'busy': busy,
-                                           'jobs': [j for j in state.jobs if j['status'] in ('queued', 'running')]})
+                    return self.send(
+                        200,
+                        {
+                            'version': pr.version(),
+                            'running': running,
+                            'busy': busy,
+                            'jobs': [j for j in state.jobs if j['status'] in ('queued', 'running')],
+                        },
+                    )
                 m = re.fullmatch(r'/audio/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.~-]+\.wav)', path)
                 if m:
                     return self.audio(os.path.join(state.project().out, 'audio', m.group(1), m.group(2)))
@@ -153,11 +180,13 @@ def handler(state):
 
         def post(self, path, body, p):
             if path == '/api/pick':
+
                 def f(picks):
                     if body.get('variant'):
                         picks[body['line']] = body['variant']
                     else:
                         picks.pop(body['line'], None)
+
                 p.update('picks.json', {}, f)
                 return self.send(200, {'ok': True})
             if path == '/api/note':
@@ -168,10 +197,30 @@ def handler(state):
                         notes[key] = body['note'].strip()
                     else:
                         notes.pop(key, None)
+
                 p.update('notes.json', {}, f)
                 return self.send(200, {'ok': True})
+            if path == '/api/hide':
+                line, v, hide = body['line'], body['variant'], bool(body.get('hidden', True))
+                if hide and p.load('picks.json', {}).get(line) == v:
+                    raise SystemExit('this take is picked; pick another one before hiding it')
+
+                def f(h):
+                    s = set(h.get(line, []))
+                    (s.add if hide else s.discard)(v)
+                    if s:
+                        h[line] = sorted(s)
+                    else:
+                        h.pop(line, None)
+
+                p.update('hidden.json', {}, f)
+                return self.send(200, {'ok': True})
             if path in ('/api/reroll', '/api/variant'):
-                kw = {k: body[k] for k in ('settings', 'text', 'phonemes', 'emphasis', 'seed', 'engine', 'note') if body.get(k) is not None}
+                kw = {
+                    k: body[k]
+                    for k in ('settings', 'text', 'phonemes', 'emphasis', 'seed', 'engine', 'note')
+                    if body.get(k) is not None
+                }
                 return self.send(200, state.start(body['line'], body.get('base') or body.get('variant'), **kw))
             if path == '/api/phonemize':
                 return self.send(200, {'phonemes': phonemize(p, body['engine'], body.get('settings') or {}, body['text'])})
@@ -186,6 +235,7 @@ def handler(state):
                 r['dest'] = os.path.relpath(r['dest'], p.root)
                 return self.send(200, r)
             self.send(404, {'error': 'not found'})
+
     return H
 
 

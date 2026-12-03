@@ -10,6 +10,7 @@ Script format (plain text, UTF-8), one line of narration per line of the file:
 - `[[word]]` marks the word to lean on. It is shown on the page and removed before speaking.
 - `| max 2.8` is the most seconds the line may take (a slot in a video); longer takes are flagged.
 """
+
 import json
 import os
 import re
@@ -35,11 +36,11 @@ def parse_script(text):
         mx = None
         m = MAX.search(s)
         if m:
-            mx, s = float(m.group(1)), s[:m.start()].rstrip()
+            mx, s = float(m.group(1)), s[: m.start()].rstrip()
         m = ID.match(s)
         lid = None
         if m:
-            lid, s = m.group(1), s[m.end():]
+            lid, s = m.group(1), s[m.end() :]
         raw.append([lid, s, mx])
     width = max(2, len(str(len(raw))))
     lines, seen = [], set()
@@ -99,8 +100,9 @@ class Project:
             emphasis = sp.pop('emphasis', {})
             unknown = set(sp) - set(cls.settings)
             if unknown:
-                raise SystemExit(f'take "{name}": {eng} has no setting {", ".join(sorted(unknown))} '
-                                 f'(it has: {", ".join(cls.settings)})')
+                raise SystemExit(
+                    f'take "{name}": {eng} has no setting {", ".join(sorted(unknown))} (it has: {", ".join(cls.settings)})'
+                )
             settings = {**cls.settings, **sp}
             for seed in seeds:
                 n = name if len(seeds) == 1 else f'{name}-s{seed}'
@@ -123,6 +125,7 @@ class Project:
     def update(self, name, default, fn):
         """Read, change and write one state file under a lock, so the page and Claude never overwrite each other."""
         import fcntl
+
         os.makedirs(self.out, exist_ok=True)
         with open(self.file('.lock'), 'w') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -140,7 +143,11 @@ class Project:
     def version(self):
         """Changes whenever the script, the config or any state file changes (the page polls this)."""
         parts = []
-        for f in (self.config_path, self.script_path, *(self.file(n) for n in ('takes.json', 'picks.json', 'notes.json', 'messages.json'))):
+        for f in (
+            self.config_path,
+            self.script_path,
+            *(self.file(n) for n in ('takes.json', 'picks.json', 'notes.json', 'messages.json', 'hidden.json')),
+        ):
             try:
                 parts.append(str(os.stat(f).st_mtime_ns))
             except FileNotFoundError:

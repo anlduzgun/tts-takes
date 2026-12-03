@@ -1,4 +1,5 @@
 """Small audio helpers: trimming silence, loudness (ITU-R BS.1770 / EBU R128), a waveform outline for the page."""
+
 import math
 
 import numpy as np
@@ -30,10 +31,12 @@ def _k_weighting(sr):
     k = math.tan(math.pi * 1681.974450955533 / sr)
     q = 0.7071752369554196
     vh = 10 ** (3.999843853973347 / 20)
-    vb = vh ** 0.4996667741545416
+    vb = vh**0.4996667741545416
     a0 = 1 + k / q + k * k
-    shelf = (np.array([vh + vb * k / q + k * k, 2 * (k * k - vh), vh - vb * k / q + k * k]) / a0,
-             np.array([1, 2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0]))
+    shelf = (
+        np.array([vh + vb * k / q + k * k, 2 * (k * k - vh), vh - vb * k / q + k * k]) / a0,
+        np.array([1, 2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0]),
+    )
     k = math.tan(math.pi * 38.13547087602444 / sr)
     q = 0.5003270373238773
     a0 = 1 + k / q + k * k
@@ -50,7 +53,7 @@ def loudness(x, sr):
     if len(y) < blk:
         ms = np.array([np.mean(y * y)])
     else:
-        ms = np.array([np.mean(y[i:i + blk] ** 2) for i in range(0, len(y) - blk + 1, hop)])
+        ms = np.array([np.mean(y[i : i + blk] ** 2) for i in range(0, len(y) - blk + 1, hop)])
     lk = -0.691 + 10 * np.log10(ms + 1e-12)
     g = ms[lk > -70]
     if g.size == 0:
@@ -66,7 +69,7 @@ def outline(x, n=120):
         return [0] * n
     edges = np.linspace(0, len(x), n + 1).astype(int)
     m = max(float(np.abs(x).max()), 1e-6)
-    return [round(float(np.abs(x[a:b]).max()) / m, 3) if b > a else 0 for a, b in zip(edges[:-1], edges[1:])]
+    return [round(float(np.abs(x[a:b]).max()) / m, 3) if b > a else 0 for a, b in zip(edges[:-1], edges[1:], strict=True)]
 
 
 def read_mono(path):
@@ -81,7 +84,7 @@ def pitch_track(x, sr, hop=0.01, win=0.04, lo=60, hi=320):
         return np.zeros(0)
     frames = np.lib.stride_tricks.sliding_window_view(x, n)[::h].astype(np.float64)
     frames = frames - frames.mean(1, keepdims=True)
-    rms = np.sqrt((frames ** 2).mean(1))
+    rms = np.sqrt((frames**2).mean(1))
     spec = np.fft.rfft(frames, 2 * n)
     ac = np.fft.irfft(spec * np.conj(spec))[:, :n]
     ac /= ac[:, :1] + 1e-12
@@ -94,7 +97,7 @@ def pitch_track(x, sr, hop=0.01, win=0.04, lo=60, hi=320):
 def pauses(x, sr, min_len=0.12):
     """Silences inside the speech, as (start_s, length_s)."""
     h = int(sr * 0.01)
-    env = np.array([np.abs(x[i:i + h]).max() for i in range(0, len(x) - h, h)]) if len(x) > h else np.zeros(0)
+    env = np.array([np.abs(x[i : i + h]).max() for i in range(0, len(x) - h, h)]) if len(x) > h else np.zeros(0)
     if env.size == 0:
         return []
     quiet = env < max(0.01, env.max() * 0.04)
@@ -119,9 +122,14 @@ def measure(path):
         pitch = {'pitch_hz': round(float(np.median(v)), 1), 'pitch_range_st': round(float(semis), 1)}
     else:
         pitch = {'pitch_hz': None, 'pitch_range_st': None}
-    return {'dur': round(len(x) / sr, 3), 'lufs': round(loudness(x, sr), 1),
-            'peak_db': round(20 * math.log10(max(peak, 1e-6)), 1), 'pauses': pauses(x, sr), **pitch,
-            'outline': outline(x)}
+    return {
+        'dur': round(len(x) / sr, 3),
+        'lufs': round(loudness(x, sr), 1),
+        'peak_db': round(20 * math.log10(max(peak, 1e-6)), 1),
+        'pauses': pauses(x, sr),
+        **pitch,
+        'outline': outline(x),
+    }
 
 
 def gain_for(m, target_lufs, ceiling_db=-1.0):

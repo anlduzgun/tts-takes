@@ -1,4 +1,5 @@
 """Run with: python -m pytest tests   (or python tests/test_basics.py)"""
+
 import math
 import os
 import sys
@@ -41,6 +42,7 @@ def test_trim():
 
 def test_emphasis_span_and_pause():
     from tts_takes.worker import emphasize, find_span, words_from_timings
+
     ph = 'jʊɹ fˈeɪs.'
     t = [(c, i * 0.1, (i + 1) * 0.1) for i, c in enumerate(ph)]
     words = words_from_timings(t)
@@ -54,11 +56,16 @@ def test_emphasis_span_and_pause():
 
 
 def test_mcp_handshake():
-    import io, json
+    import io
+    import json
+
     from tts_takes import mcp
-    lines = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}},
-             {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
-             {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}]
+
+    lines = [
+        {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}},
+        {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+        {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
+    ]
     stdin, stdout = sys.stdin, sys.stdout
     sys.stdin, sys.stdout = io.StringIO('\n'.join(json.dumps(l) for l in lines) + '\n'), io.StringIO()
     out = sys.stdout
@@ -71,8 +78,31 @@ def test_mcp_handshake():
     assert 'make_take' in [t['name'] for t in replies[1]['result']['tools']]
 
 
+def _project(tmp):
+    from tts_takes.project import Project
+
+    (tmp / 'script.txt').write_text('[a] Hello [[there]].\nSecond line.\n')
+    (tmp / 'tts-takes.toml').write_text('[[takes]]\nname = "k"\nengine = "kokoro"\nvoice = "am_adam"\n')
+    return Project(str(tmp / 'tts-takes.toml'))
+
+
+def test_notebook_messages(tmp_path):
+    from tts_takes import messages
+
+    p = _project(tmp_path)
+    assert p.lines[0]['marks'] == ['there']
+    q = messages.add(p, 'you', 'Line a sounds rushed', line='a')
+    assert [m['id'] for m in messages.open_messages(p)] == [q]
+    messages.add(p, 'claude', 'Try k~2', line='a', answers={q}, takes=['k~2'])
+    assert messages.open_messages(p) == []
+    assert messages.all_messages(p)[1]['takes'] == ['k~2'] and messages.all_messages(p)[1]['answers'] == [q]
+
+
 if __name__ == '__main__':
+    import pathlib
+    import tempfile
+
     for k, f in list(globals().items()):
         if k.startswith('test_'):
-            f()
+            f(pathlib.Path(tempfile.mkdtemp())) if f.__code__.co_argcount else f()
             print('ok', k)

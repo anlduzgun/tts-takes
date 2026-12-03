@@ -35,6 +35,11 @@ main{flex:1;min-width:0;padding:.8rem 1.2rem 40vh}
 .take{border:1px solid var(--line);border-radius:8px;padding:.45rem .55rem .5rem;background:var(--card);cursor:pointer;min-width:0}
 .take.sel{outline:2px solid var(--accent);outline-offset:-1px}
 .take.chosen{background:var(--accent-soft);border-color:var(--accent)}
+.take.hidden{opacity:.5;border-style:dashed}
+.take.playing{border-color:var(--accent)}
+.hidtog{font-size:.76rem;color:var(--ink2);cursor:pointer;text-decoration:underline}
+.chips{display:flex;gap:.3rem;flex-wrap:wrap;margin-top:.35rem}
+.chips button{font-size:.74rem;padding:.08rem .45rem;background:var(--card)}
 .take.new{animation:flash 1.6s ease-out}
 @keyframes flash{from{box-shadow:0 0 0 3px var(--claude)}to{box-shadow:0 0 0 0 transparent}}
 .top{display:flex;gap:.4rem;align-items:baseline;min-width:0}
@@ -96,13 +101,13 @@ kbd{font:600 .72rem ui-monospace,Menlo,monospace;border:1px solid var(--line);bo
   <span class="sp"></span>
   <label class="tog" title="Play every take at the loudness it will have after export, so the louder take does not win by being louder"><input type="checkbox" id="match" checked> Level-matched</label>
   <button id="helpbtn">Keys</button>
-  <button id="claudebtn">Claude<span class="badge hide" id="openmsgs"></span></button>
+  <button id="claudebtn" title="Notes between you and Claude (n)">Notebook<span class="badge hide" id="openmsgs"></span></button>
   <button class="primary" id="export">Export picks</button>
 </header>
 <div class="wrap">
   <main id="list"></main>
   <aside id="drawer">
-    <div class="tabs"><button id="tab-tweak">Tweak a take</button><button id="tab-claude">Claude</button></div>
+    <div class="tabs"><button id="tab-tweak">Tweak a take</button><button id="tab-claude">Notebook</button></div>
     <div id="pane-tweak"></div>
     <div id="pane-claude"></div>
   </aside>
@@ -116,10 +121,12 @@ kbd{font:600 .72rem ui-monospace,Menlo,monospace;border:1px solid var(--line);bo
     <tr><td><kbd>a</kbd></td><td>play all takes of the line in turn</td></tr>
     <tr><td><kbd>Enter</kbd></td><td>pick the selected take, go to the next line</td></tr>
     <tr><td><kbd>x</kbd></td><td>clear the pick of this line</td></tr>
+    <tr><td><kbd>b</kbd></td><td>A/B: the take this one was made from, then this one</td></tr>
+    <tr><td><kbd>h</kbd></td><td>hide or restore the selected take (it is kept)</td></tr>
     <tr><td><kbd>t</kbd></td><td>tweak the selected take (settings, text, emphasis)</td></tr>
     <tr><td><kbd>r</kbd></td><td>one more take like the selected one (new seed)</td></tr>
     <tr><td><kbd>n</kbd></td><td>note on the selected take (goes into the manifest)</td></tr>
-    <tr><td><kbd>c</kbd></td><td>message Claude about the selected take</td></tr>
+    <tr><td><kbd>c</kbd></td><td>write in the notebook about the selected take</td></tr>
     <tr><td><kbd>u</kbd></td><td>next line without a pick</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>close the side panel</td></tr>
   </table>
@@ -127,7 +134,7 @@ kbd{font:600 .72rem ui-monospace,Menlo,monospace;border:1px solid var(--line);bo
 <div id="toast"></div>
 <script>
 const $ = s => document.querySelector(s);
-let S = null, cur = 0, sel = 0, playing = null, chain = null, raf = 0, version = '', seen = null, tweak = null, drawerTab = null;
+let S = null, cur = 0, sel = 0, showHidden = {}, playing = null, chain = null, raf = 0, version = '', seen = null, tweak = null, drawerTab = null;
 const audio = new Audio(); audio.preload = 'auto';
 let actx = null, gainNode = null;
 
@@ -146,12 +153,14 @@ async function post(url, body) {
   const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j;
 }
-function variants(line) {        // config takes first, then extra takes in the order they were made: number keys never shift
+function variants(line, all) {   // config takes first, then extra takes in the order they were made: number keys never shift
   const have = (S.files[line.id]) || {};
+  const hid = new Set(all || showHidden[line.id] ? [] : (S.hidden[line.id] || []));
   const base = Object.keys(S.takes).filter(t => have[t]);
   const extra = Object.keys(have).filter(v => !S.takes[v]).sort((a, b) => (have[a].created || '').localeCompare(have[b].created || '') || a.localeCompare(b));
-  return base.concat(extra);
+  return base.concat(extra).filter(v => !hid.has(v));
 }
+const isHidden = (line, v) => (S.hidden[line.id] || []).includes(v);
 function info(line, v) {          // what a take was made with
   const f = (S.files[line.id] || {})[v] || {}, t = S.takes[baseTake(v)] || {};
   return {engine: f.engine || t.engine, settings: f.settings || t.settings || {}, seed: f.seed ?? t.seed,
@@ -179,7 +188,7 @@ async function load() {
   S = await (await fetch('/api/state')).json();
   version = S.version;
   $('#title').textContent = S.title; document.title = S.title + ' · tts-takes';
-  const keys = new Set(); S.lines.forEach(l => variants(l).forEach(v => keys.add(l.id + '/' + v)));
+  const keys = new Set(); S.lines.forEach(l => variants(l, true).forEach(v => keys.add(l.id + '/' + v)));
   const fresh = seen ? [...keys].filter(k => !seen.has(k)) : []; seen = keys;
   render(fresh);
   if (drawerTab === 'claude') { if (document.activeElement && document.activeElement.id === 'cl-text') renderThread(); else renderClaude(); }
@@ -198,7 +207,8 @@ function render(fresh = []) {
     el.innerHTML = `<div class="lhead"><span class="lid">${esc(l.id)}</span><span class="text">${marked(l.text)}</span>
       ${l.max ? `<span class="meta">max ${l.max} s</span>` : ''}${pick && vs.includes(pick) ? `<span class="picked">picked: ${esc(pick)}</span>` : ''}
       ${jobs.map(j => `<span class="job ${j.status}">${esc(j.base)} → new take: ${esc(j.status)}${j.status === 'failed' ? ' – ' + esc(j.message.split('\n').pop()) : ''}</span>`).join(' ')}
-      <button class="ask" data-ask="${i}">Message Claude</button></div>`;
+      ${(S.hidden[l.id] || []).length ? `<a class="hidtog" data-hid="${esc(l.id)}">${showHidden[l.id] ? 'hide' : 'show'} ${(S.hidden[l.id] || []).length} hidden</a>` : ''}
+      <button class="ask" data-ask="${i}">Write in notebook</button></div>`;
     const grid = document.createElement('div'); grid.className = 'takes';
     if (!vs.length) grid.innerHTML = '<div class="missing">No takes yet. Run <code>tts-takes generate</code>.</div>';
     vs.forEach((v, k) => {
@@ -206,14 +216,18 @@ function render(fresh = []) {
       const over = l.max && f.dur > l.max, stale = !f.source_text && f.text !== l.spoken;
       const chg = changesText(l, inf);
       const c = document.createElement('div');
-      c.className = 'take' + (i === cur && k === sel ? ' sel' : '') + (pick === v ? ' chosen' : '') + (fresh.includes(l.id + '/' + v) ? ' new' : '');
+      c.className = 'take' + (i === cur && k === sel ? ' sel' : '') + (pick === v ? ' chosen' : '') + (fresh.includes(l.id + '/' + v) ? ' new' : '') + (isHidden(l, v) ? ' hidden' : '');
+      c.dataset.v = v;
+      const parent = f.parent && S.files[l.id][f.parent] ? f.parent : null;
       c.innerHTML = `<div class="top">${k < 9 ? `<span class="key">${k + 1}</span>` : ''}<span class="tname" title="${esc(v)}">${esc(v)}</span>${inf.by === 'claude' ? '<span class="by" title="' + esc(inf.origin || '') + '">Claude</span>' : ''}</div>
         <div class="set" title="${esc(settingsText(inf))}">${esc(settingsText(inf))}</div>
         ${chg ? `<div class="chg" title="${esc(chg)}">${esc(chg)}</div>` : ''}
         <canvas></canvas>
         <div class="nums"><span class="${over ? 'over' : ''}">${f.dur.toFixed(2)} s${over ? ' over max' : ''}</span><span>${f.lufs} LUFS</span>${f.pitch_hz ? `<span title="median pitch and its spread (10th–90th percentile), rough">${Math.round(f.pitch_hz)} Hz ±${f.pitch_range_st} st</span>` : ''}${stale ? '<span class="stale">old text</span>' : ''}</div>
         <div class="acts"><button data-a="play">Play</button><button data-a="pick">${pick === v ? 'Picked' : 'Pick'}</button><button data-a="tweak">Tweak</button>
-          ${eng.deterministic ? '' : '<button data-a="again" title="One more take with these settings and a new seed">Again</button>'}<button data-a="note">Note</button></div>
+          ${parent ? `<button data-a="ab" title="Play ${esc(parent)}, then this take">A/B</button>` : ''}
+          ${eng.deterministic ? '' : '<button data-a="again" title="One more take with these settings and a new seed">Again</button>'}<button data-a="note">Note</button>
+          <button data-a="hide" title="${isHidden(l, v) ? 'Show this take again' : 'Put this take out of the way (it is kept)'}">${isHidden(l, v) ? 'Restore' : 'Hide'}</button></div>
         ${note ? `<input class="note" value="${esc(note)}" placeholder="note">` : ''}`;
       c.querySelector('canvas')._f = f;
       c.onclick = e => {
@@ -224,6 +238,8 @@ function render(fresh = []) {
         if (a === 'again') return doAgain(i, v);
         if (a === 'note') return doNote(i, k);
         if (a === 'tweak') return openTweak(i, v);
+        if (a === 'ab') return compare(i, v);
+        if (a === 'hide') return setHidden(l.id, v, !isHidden(l, v));
         play(i, k);
       };
       const inp = c.querySelector('input.note'); if (inp) bindNote(inp, l.id, v);
@@ -237,6 +253,7 @@ function render(fresh = []) {
     }
     list.appendChild(el);
   });
+  list.querySelectorAll('[data-hid]').forEach(a => a.onclick = () => { showHidden[a.dataset.hid] = !showHidden[a.dataset.hid]; render(); });
   list.querySelectorAll('[data-ask]').forEach(b => b.onclick = e => { e.stopPropagation(); cur = +b.dataset.ask; markSel(); openClaude(S.lines[cur].id, null); });
   bindMsgLinks(list);
   document.querySelectorAll('canvas').forEach(c => draw(c, 0));
@@ -245,9 +262,18 @@ function msgHtml(m) {
   const who = m.from === 'you' ? 'You' : 'Claude';
   const about = [m.line, m.variant].filter(Boolean).join(' / ');
   const state = m.from === 'you' ? (m.done ? ` · done · <a data-undone="${m.id}">reopen</a>` : ` · waiting for Claude · <a data-done="${m.id}">mark done</a>`) : '';
-  return `<div class="msg ${m.from === 'you' ? 'you' : 'claude'}${m.done && m.from === 'you' ? ' done' : ''}"><span class="who">${who}${about ? ' · ' + esc(about) : ''} · ${esc(m.time.slice(11, 16))}${state}</span>${esc(m.text)}</div>`;
+  const li = S.lines.findIndex(l => l.id === m.line), files = li >= 0 ? (S.files[m.line] || {}) : {};
+  const chips = (m.takes || []).filter(t => files[t]).map(t => `<button data-play="${li}|${esc(t)}" title="Play ${esc(t)}">▶ ${esc(t)}</button>` +
+    (files[t].parent && files[files[t].parent] ? `<button data-ab="${li}|${esc(t)}" title="Play ${esc(files[t].parent)}, then ${esc(t)}">A/B</button>` : '') +
+    (S.picks[m.line] === t ? '<span class="picked">picked</span>' : `<button data-pickv="${li}|${esc(t)}">Pick</button>`)).join('<span style="width:.6rem"></span>');
+  const ans = (m.answers || []).length ? ` · answers ${m.answers.map(a => '#' + a).join(', ')}` : '';
+  return `<div class="msg ${m.from === 'you' ? 'you' : 'claude'}${m.done && m.from === 'you' ? ' done' : ''}"><span class="who">#${m.id} ${who}${about ? ' · ' + esc(about) : ''} · ${esc(m.time.slice(11, 16))}${ans}${state}</span>${esc(m.text)}${chips ? `<div class="chips">${chips}</div>` : ''}</div>`;
 }
 function bindMsgLinks(root) {
+  const split = s => { const j = s.indexOf('|'); return [+s.slice(0, j), s.slice(j + 1)]; };
+  root.querySelectorAll('[data-play]').forEach(b => b.onclick = e => { e.stopPropagation(); const [i, v] = split(b.dataset.play); playV(i, v); });
+  root.querySelectorAll('[data-ab]').forEach(b => b.onclick = e => { e.stopPropagation(); const [i, v] = split(b.dataset.ab); compare(i, v); });
+  root.querySelectorAll('[data-pickv]').forEach(b => b.onclick = e => { e.stopPropagation(); const [i, v] = split(b.dataset.pickv); doPick(i, v); if (drawerTab === 'claude') renderThread(); });
   root.querySelectorAll('[data-done]').forEach(a => a.onclick = e => { e.stopPropagation(); post('/api/message/done', {id: +a.dataset.done}).then(load); });
   root.querySelectorAll('[data-undone]').forEach(a => a.onclick = e => { e.stopPropagation(); post('/api/message/done', {id: +a.dataset.undone, done: false}).then(load); });
 }
@@ -264,6 +290,7 @@ function draw(c, frac) {
   }
 }
 const cardAt = (i, k) => document.querySelectorAll(`#L${i} .take`)[k];
+const cardOf = (i, v) => document.querySelector(`#L${i} .take[data-v="${CSS.escape(v)}"]`);
 function markSel() {
   document.querySelectorAll('.line').forEach((e, i) => e.classList.toggle('cur', i === cur));
   document.querySelectorAll('.take').forEach(e => e.classList.remove('sel'));
@@ -273,23 +300,37 @@ function markSel() {
 /* ---------- playback ---------- */
 function stop() {
   audio.pause(); cancelAnimationFrame(raf);
-  if (playing) { const c = cardAt(playing[0], playing[1]); if (c) draw(c.querySelector('canvas'), 0); }
+  document.querySelectorAll('.take.playing').forEach(e => e.classList.remove('playing'));
+  if (playing) { const c = cardOf(playing[0], playing[1]); if (c) draw(c.querySelector('canvas'), 0); }
   playing = null;
 }
-function play(i, k, then) {
-  const l = S.lines[i], v = variants(l)[k]; if (!v) return;
-  stop(); chain = then || null; cur = i; sel = k; markSel();
-  const f = S.files[l.id][v];
+function play(i, k, then) { const v = variants(S.lines[i])[k]; if (v) { sel = k; playV(i, v, then); } }
+function playV(i, v, then) {             // play a take by name (also a hidden one, from the notebook)
+  const l = S.lines[i], f = (S.files[l.id] || {})[v]; if (!f) return;
+  stop(); chain = then || null; cur = i;
+  const k = variants(l).indexOf(v); if (k >= 0) sel = k;
+  markSel();
   ensureGraph(); if (actx && actx.state === 'suspended') actx.resume();
   const g = $('#match').checked ? gainFor(f) : 1;
   if (gainNode) { gainNode.gain.value = g; audio.volume = 1; } else audio.volume = Math.min(1, g);
   audio.src = '/' + f.file.split('/').map(encodeURIComponent).join('/') + '?t=' + encodeURIComponent(f.created);
-  playing = [i, k];
+  playing = [i, v];
+  const c0 = cardOf(i, v); if (c0) c0.classList.add('playing');
   audio.play().catch(() => {});
-  const tick = () => { if (!playing) return; const c = cardAt(i, k); if (c) draw(c.querySelector('canvas'), audio.duration ? audio.currentTime / audio.duration : 0); raf = requestAnimationFrame(tick); };
+  const tick = () => { if (!playing) return; const c = cardOf(i, v); if (c) draw(c.querySelector('canvas'), audio.duration ? audio.currentTime / audio.duration : 0); raf = requestAnimationFrame(tick); };
   tick();
 }
 audio.onended = () => { const p = playing; stop(); if (chain) { const fn = chain; chain = null; fn(p); } };
+function compare(i, v) {                 // A/B: the take it was made from, then this one
+  const p = S.files[S.lines[i].id][v].parent;
+  if (!p || !S.files[S.lines[i].id][p]) return toast('This take was not made from another take');
+  toast(`A: ${p}   then   B: ${v}`);
+  playV(i, p, () => setTimeout(() => playV(i, v), 450));
+}
+async function setHidden(line, v, hidden) {
+  try { await post('/api/hide', {line, variant: v, hidden}); await load(); }
+  catch (e) { toast(e.message); }
+}
 function playAll(i) { const n = variants(S.lines[i]).length; let k = 0; const next = () => { if (k < n) play(i, k++, () => setTimeout(next, 350)); }; next(); }
 
 /* ---------- picks, notes, again ---------- */
@@ -372,7 +413,7 @@ function renderTweak() {
         <div class="row"><button id="tw-getph">from the text</button><button data-ins="ˈ">ˈ</button><button data-ins="ˌ">ˌ</button><button data-ins="ː">ː</button><button id="tw-clearph">clear</button></div></div>` : ''}
     </fieldset>
     <div class="ctl"><label>why (optional)</label><input type="text" id="tw-why" placeholder="e.g. slower, warmer"></div>
-    <div class="go"><button class="primary" id="tw-go">Make take</button><button id="tw-ask">Ask Claude instead</button><button id="tw-close">Close</button></div>`;
+    <div class="go"><button class="primary" id="tw-go">Make take</button><button id="tw-ask">Write in notebook</button><button id="tw-close">Close</button></div>`;
   const P = $('#pane-tweak');
   P.querySelector('#tw-engine').onchange = ev => { t.engine = ev.target.value; t.settings = {...(t.engine === t.orig.engine ? t.orig.settings : S.engines[t.engine].settings)}; renderTweak(); };
   P.querySelectorAll('[data-s]').forEach(inp => {
@@ -430,27 +471,33 @@ function renderClaude(line, variant) {
   if (line === undefined && P._about) [line, variant] = P._about;
   P._about = [line ?? null, variant ?? null];
   const open = S.messages.filter(m => m.from === 'you' && !m.done);
-  P.innerHTML = `<h2>Talk to Claude</h2>
-    <p class="sub">Messages are kept in <code>takes/messages.json</code>. Claude Code reads them through <code>tts-takes mcp</code>
-      (see the README): in your Claude Code session say, for example, “look at my tts-takes messages”. Claude cannot hear;
-      it judges takes by their measurements, makes new takes, and answers here.</p>
+  P.innerHTML = `<h2>Notebook</h2>
+    <p class="sub">Write what you hear; Claude reads it when you tell it to and answers here, with buttons for the takes
+      it made. Claude cannot hear: it goes by your words and the takes' measurements.
+      Kept in <code>takes/messages.json</code>; connected with <code>tts-takes connect-claude</code>.</p>
     <div class="ctl"><label>about</label><select id="cl-about"><option value="">the whole narration</option>
       ${S.lines.map(l => `<option value="${esc(l.id)}" ${l.id === line ? 'selected' : ''}>line ${esc(l.id)}: ${esc(l.text.replace(/\[\[|\]\]/g, '').slice(0, 40))}</option>`).join('')}</select>
       ${P._about[1] ? `<div class="help">take: ${esc(P._about[1])} · <a id="cl-novar" style="cursor:pointer;text-decoration:underline">any take</a></div>` : ''}</div>
     <div class="ctl"><textarea id="cl-text" placeholder="e.g. Line 03 rushes the end; make two calmer takes and stress “born” more." style="min-height:5em">${esc(draft)}</textarea></div>
-    <div class="row"><button class="primary" id="cl-send">Send</button><span class="help" style="align-self:center">⌘↩ sends</span></div>
+    <div class="row"><button class="primary" id="cl-send">Write</button><span class="help" style="align-self:center">⌘↩</span><span class="sp"></span>
+      <button id="cl-copy" title="Copy a sentence to paste into Claude Code">Copy prompt for Claude Code</button></div>
     <div id="cl-thread"></div>`;
   renderThread();
   const tx = P.querySelector('#cl-text');
   const send = async () => {
     const text = tx.value.trim(); if (!text) return;
-    try { await post('/api/message', {text, line: P._about[0], variant: P._about[1]}); tx.value = ''; toast('Sent. Ask Claude Code to look at your tts-takes messages.'); await load(); renderClaude(); }
+    try { await post('/api/message', {text, line: P._about[0], variant: P._about[1]}); tx.value = ''; toast('Written. Tell Claude Code to read the notebook (the button copies a prompt).'); await load(); renderClaude(); }
     catch (err) { toast(err.message); }
   };
   tx.onkeydown = ev => { ev.stopPropagation(); if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) send(); };
   P.querySelector('#cl-about').onchange = ev => { P._about = [ev.target.value || null, null]; renderClaude(); };
   const nv = P.querySelector('#cl-novar'); if (nv) nv.onclick = () => { P._about[1] = null; renderClaude(); };
   P.querySelector('#cl-send').onclick = send;
+  P.querySelector('#cl-copy').onclick = async () => {
+    const n = S.messages.filter(m => m.from === 'you' && !m.done).length;
+    const text = n ? `Read my open tts-takes notebook messages (${n}) and work on them.` : 'Read my tts-takes notebook and the takes, and tell me what you would try next.';
+    try { await navigator.clipboard.writeText(text); toast('Copied: ' + text); } catch (e) { toast(text); }
+  };
   if (line !== undefined) tx.focus();
 }
 
@@ -484,7 +531,7 @@ document.addEventListener('keydown', e => {
   const vs = variants(S.lines[cur]);
   if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); go(cur + 1); }
   else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); go(cur - 1); }
-  else if (/^[1-9]$/.test(e.key)) { const k = +e.key - 1; if (playing && playing[0] === cur && playing[1] === k) stop(); else play(cur, k); }
+  else if (/^[1-9]$/.test(e.key)) { const k = +e.key - 1; if (playing && playing[0] === cur && playing[1] === vs[k]) stop(); else play(cur, k); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); if (vs.length) play(cur, (sel + 1) % vs.length); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); if (vs.length) play(cur, (sel - 1 + vs.length) % vs.length); }
   else if (e.key === ' ') { e.preventDefault(); if (playing) stop(); else play(cur, sel); }
@@ -492,6 +539,8 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Enter') { if (vs[sel]) { doPick(cur, vs[sel]); go(cur + 1); } }
   else if (e.key === 'x') { const id = S.lines[cur].id; delete S.picks[id]; render(); markSel(); post('/api/pick', {line: id, variant: null}); }
   else if (e.key === 'n') { e.preventDefault(); doNote(cur, sel); }
+  else if (e.key === 'b') { if (vs[sel]) compare(cur, vs[sel]); }
+  else if (e.key === 'h') { if (vs[sel]) setHidden(S.lines[cur].id, vs[sel], !isHidden(S.lines[cur], vs[sel])); }
   else if (e.key === 't') { if (vs[sel]) openTweak(cur, vs[sel]); }
   else if (e.key === 'c') { e.preventDefault(); openClaude(S.lines[cur].id, vs[sel] || null); }
   else if (e.key === 'r') { if (vs[sel] && !(S.engines[info(S.lines[cur], vs[sel]).engine] || {}).deterministic) doAgain(cur, vs[sel]); else toast('This engine reads a line the same way every time: press t and change a setting instead.'); }

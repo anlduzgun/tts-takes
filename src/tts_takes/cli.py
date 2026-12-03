@@ -8,19 +8,22 @@
   tts-takes status [CONFIG]               lines, takes and picks so far
   tts-takes voices                        the built-in Kokoro voices
   tts-takes watermark FILE...             check files for Chatterbox's Perth watermark
-  tts-takes mcp CONFIG                    MCP server for Claude Code (see the README)
+  tts-takes doctor [CONFIG]               what is installed and what is missing
+  tts-takes connect-claude [CONFIG]       let Claude Code read the notebook (writes .mcp.json)
+  tts-takes mcp CONFIG                    the MCP server Claude Code starts (see the README)
 
 CONFIG defaults to tts-takes.toml in the current folder.
 """
+
 import argparse
 import os
-import shutil
 import sys
 from importlib import resources
 
 
 def _project(path):
     from .project import Project
+
     if not os.path.exists(path):
         raise SystemExit(f'no config at {path} (make one with `tts-takes init`)')
     return Project(path)
@@ -42,6 +45,7 @@ def cmd_init(a):
 
 def cmd_generate(a):
     from .generate import generate
+
     if a.yes:
         os.environ['TTS_TAKES_YES'] = '1'
     p = _project(a.config)
@@ -52,21 +56,26 @@ def cmd_generate(a):
 
 def cmd_listen(a):
     from .server import serve
+
     url = f'http://localhost:{a.port}/'
     if not a.no_browser:
-        import threading, webbrowser
+        import threading
+        import webbrowser
+
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     serve(a.config, a.port)
 
 
 def cmd_again(a):
     from .generate import reroll
+
     v = reroll(_project(a.config), a.line, a.take)
     print('new take:', v)
 
 
 def cmd_export(a):
     from .export import export
+
     p = _project(a.config)
     export(p, p.path(a.to) if a.to else None, a.apply_gain)
 
@@ -77,16 +86,22 @@ def cmd_status(a):
     print(f'{len(p.lines)} lines, {len(p.takes)} takes per line: {", ".join(p.takes)}')
     for l in p.lines:
         have = files.get(l['id'], {})
-        print(f'{l["id"]:>6}  {len(have):2d} takes  {"pick " + picks[l["id"]] if l["id"] in picks else "no pick":<24} {l["text"][:60]}')
+        print(
+            f'{l["id"]:>6}  {len(have):2d} takes  {"pick " + picks[l["id"]] if l["id"] in picks else "no pick":<24} '
+            f'{l["text"][:60]}'
+        )
 
 
 def cmd_voices(a):
     from .engines.kokoro import KokoroEngine
+
     e = KokoroEngine({})
     e.load()
     print(' '.join(e.voices()))
-    print('First letter: language (a American English, b British English, e Spanish, f French, h Hindi, i Italian, j Japanese, '
-          'p Brazilian Portuguese, z Mandarin). Second: f female, m male.')
+    print(
+        'First letter: language (a American English, b British English, e Spanish, f French, h Hindi, i Italian, j Japanese, '
+        'p Brazilian Portuguese, z Mandarin). Second: f female, m male.'
+    )
 
 
 def cmd_watermark(a):
@@ -95,6 +110,7 @@ def cmd_watermark(a):
     except ImportError:
         raise SystemExit('needs the Chatterbox environment (resemble-perth)')
     from .audio import read_mono
+
     wm = perth.PerthImplicitWatermarker()
     for f in a.files:
         x, sr = read_mono(f)
@@ -102,8 +118,21 @@ def cmd_watermark(a):
     print('1.00 = watermark found (AI-generated), 0.00 = none found.')
 
 
+def cmd_doctor(a):
+    from .doctor import doctor
+
+    sys.exit(1 if doctor(a.config) else 0)
+
+
+def cmd_connect(a):
+    from .doctor import connect_claude
+
+    connect_claude(a.config)
+
+
 def cmd_mcp(a):
     from .mcp import serve
+
     serve(os.path.abspath(a.config))
 
 
@@ -139,7 +168,11 @@ def main(argv=None):
     s = sub.add_parser('export', help='copy the picked takes and write manifest.json')
     s.add_argument('config', **cfg)
     s.add_argument('--to', help='destination folder (default: <out>/export)')
-    s.add_argument('--apply-gain', action='store_true', help='write the files already levelled to the target loudness (gain 1 in the manifest)')
+    s.add_argument(
+        '--apply-gain',
+        action='store_true',
+        help='write the files already levelled to the target loudness (gain 1 in the manifest)',
+    )
     s.set_defaults(fn=cmd_export)
 
     s = sub.add_parser('status', help='lines, takes and picks so far')
@@ -152,6 +185,14 @@ def main(argv=None):
     s = sub.add_parser('watermark', help="check files for Chatterbox's Perth watermark")
     s.add_argument('files', nargs='+')
     s.set_defaults(fn=cmd_watermark)
+
+    s = sub.add_parser('doctor', help='what is installed and what is missing')
+    s.add_argument('config', **cfg)
+    s.set_defaults(fn=cmd_doctor)
+
+    s = sub.add_parser('connect-claude', help='let Claude Code read the notebook (writes .mcp.json next to the config)')
+    s.add_argument('config', **cfg)
+    s.set_defaults(fn=cmd_connect)
 
     s = sub.add_parser('mcp', help='MCP server (stdio) so Claude Code can work on the project with you')
     s.add_argument('config', **cfg)

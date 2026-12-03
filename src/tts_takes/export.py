@@ -1,4 +1,5 @@
 """Copy the chosen take of every line to one folder and write manifest.json next to them."""
+
 import json
 import os
 import shutil
@@ -6,9 +7,8 @@ import shutil
 import numpy as np
 import soundfile as sf
 
+from . import __version__ as VERSION
 from .audio import gain_for
-
-VERSION = '0.2.0'
 
 
 def export(project, dest=None, apply_gain=False, log=print):
@@ -33,11 +33,21 @@ def export(project, dest=None, apply_gain=False, log=print):
         else:
             shutil.copyfile(src, os.path.join(dest, name))
         t = info if info.get('engine') else project.takes.get(info['take'], {})
-        entry = {'file': name, 'dur': round(info['dur'], 2), 'gain': 1.0 if apply_gain else gain,
-                 'lufs': info['lufs'], 'peak_db': info['peak_db'], 'text': l['text'],
-                 'take': v, 'engine': t.get('engine'), 'seed': info['seed'],
-                 'settings': {k: (os.path.basename(s) if k == 'ref' and s and not s.startswith('kokoro:') else s)
-                              for k, s in t.get('settings', {}).items()}}
+        entry = {
+            'file': name,
+            'dur': round(info['dur'], 2),
+            'gain': 1.0 if apply_gain else gain,
+            'lufs': info['lufs'],
+            'peak_db': info['peak_db'],
+            'text': l['text'],
+            'take': v,
+            'engine': t.get('engine'),
+            'seed': info['seed'],
+            'settings': {
+                k: (os.path.basename(s) if k == 'ref' and s and not s.startswith('kokoro:') else s)
+                for k, s in t.get('settings', {}).items()
+            },
+        }
         for k in ('phonemes', 'emphasis'):
             if info.get(k):
                 entry[k] = info[k]
@@ -49,8 +59,17 @@ def export(project, dest=None, apply_gain=False, log=print):
             entry['note'] = notes[f'{l["id"]}/{v}']
         manifest[l['id']] = entry
     with open(os.path.join(dest, 'manifest.json'), 'w', encoding='utf-8') as f:
-        json.dump({'generator': f'tts-takes {VERSION}', 'target_lufs': project.target_lufs,
-                   'gain_applied': apply_gain, 'lines': manifest}, f, indent=1, ensure_ascii=False)
+        json.dump(
+            {
+                'generator': f'tts-takes {VERSION}',
+                'target_lufs': project.target_lufs,
+                'gain_applied': apply_gain,
+                'lines': manifest,
+            },
+            f,
+            indent=1,
+            ensure_ascii=False,
+        )
     log(f'exported {len(manifest)} of {len(project.lines)} lines to {dest}')
     if missing:
         log('no pick yet for: ' + ' '.join(missing))

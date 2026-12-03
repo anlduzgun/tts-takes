@@ -12,8 +12,9 @@ reliable fix is the one a voice director uses: record a few takes and choose by 
   shortcuts, level-matched playback (so the louder take does not win just for being louder), and notes;
 - **tweak** any take on the page: move a slider, change the voice, the text, the phonemes or the emphasis of a word,
   and get a new take next to the old one to compare;
-- **work with Claude Code** (or another MCP client): write to it on the page ("line 3 rushes the end"), and it reads
-  your messages and the takes' measurements, makes new takes with changed settings, and answers on the page;
+- **keep a notebook with Claude Code** (or another MCP client): write on the page what you hear ("line 3 rushes the
+  end"); when you tell Claude to, it reads the notebook and the takes' measurements, makes new takes, and answers in
+  the notebook with buttons that play them or compare them A/B with the take they came from;
 - **export** the chosen takes as `<id>.wav` plus `manifest.json` with each file's duration and the gain that brings
   it to a common loudness.
 
@@ -43,6 +44,8 @@ Run the `tts-takes` command from either environment, e.g. `alias tts-takes="$PWD
 take needs the other engine, tts-takes finds `.venv-<engine>` in this folder and runs that engine there. (Or set
 `python = "..."` under `[engines.<name>]` in the config.)
 
+`tts-takes doctor` shows what is installed and what is missing, with the fix for each.
+
 **Model files are downloaded only after you say yes.** On first use each engine names what it needs, where from, how
 big and under which licence, and asks. `--yes` skips the question for scripts. Kokoro's files are checked against
 known SHA-256 sums.
@@ -61,8 +64,9 @@ The example asks for two Kokoro and three Chatterbox takes of each line. If you 
 Chatterbox about seven.
 
 On the page: `↓`/`↑` move between lines, `1`…`9` play a take, `Enter` picks the selected take and moves on, `a` plays
-all takes of a line in turn, `t` tweaks a take, `c` writes to Claude, `n` adds a note, `r` makes one more take with a
-new seed, `?` shows all keys. Then:
+all takes of a line in turn, `t` tweaks a take, `b` compares it A/B with the take it came from, `h` hides a take you
+are done with (it is kept), `c` writes in the notebook, `n` adds a note, `r` makes one more take with a new seed, `?`
+shows all keys. Then:
 
 ```bash
 tts-takes export          # → takes/export/open.wav, 02.wav, … and manifest.json  (or press "Export picks")
@@ -148,36 +152,43 @@ original stays, so you can compare them with the number keys.
 
 In the config a take can carry emphasis for all its lines: `emphasis = { gain_db = 3, pause_ms = 150 }`.
 
-## Working with Claude Code
+## The notebook, with Claude Code
 
-`tts-takes mcp` is an [MCP](https://modelcontextprotocol.io) server. Connect it once per narration project, from that
-project's folder:
+The page has a notebook (**Notebook** in the header, or `c` on a take): you write what you hear, about the whole
+narration, a line or one take. Claude Code reads it when you tell it to, works on it, and answers there. It does not
+watch the page by itself; you decide when it looks.
+
+Connect a narration project once, from its folder:
 
 ```bash
-claude mcp add tts-takes --scope project -- /path/to/tts-takes/.venv-kokoro/bin/tts-takes mcp "$PWD/tts-takes.toml"
+tts-takes connect-claude      # writes .mcp.json next to tts-takes.toml
 ```
 
-(`--scope project` writes `.mcp.json` in the folder, so the connection belongs to this narration only.) Start Claude
-Code there next to `tts-takes listen`. Then:
+`.mcp.json` names the `tts-takes mcp` server with this machine's paths; Claude Code started in that folder asks once
+whether to trust it. (Keep `.mcp.json` out of version control if the project is shared.) Then:
 
-1. On the page, write to Claude about a line or a take (**Message Claude**, or `c` on a take). Messages are kept in
-   `takes/messages.json`.
-2. In Claude Code, say something like *"look at my tts-takes messages"*.
-3. Claude reads your messages and the takes' measurements (duration, loudness, pauses inside the line, rough pitch and
-   pitch spread), makes new takes with changed settings, text, phonemes or emphasis, and answers on the page. New takes
-   appear on the page by themselves, marked *Claude*, with its reason on the card.
+1. Run `tts-takes listen` and write in the notebook, for example *"03 rushes the end; calmer, and more weight on born."*
+2. In Claude Code, in the same folder, say *"read my tts-takes notebook"* (the notebook's **Copy prompt for Claude
+   Code** button copies such a sentence).
+3. Claude reads the open messages and the takes' measurements (duration, loudness, pauses inside the line, rough pitch
+   and its spread), makes new takes that each change one thing, and answers in the notebook. Its answer carries a
+   button per new take: **▶** plays it, **A/B** plays the take it came from and then the new one, **Pick** picks it.
+   New takes also appear on the line, marked *Claude*, with Claude's reason on the card.
 
-![Claude's new takes and its answer on the page](docs/claude.jpg)
+![The notebook: your note, Claude's answer with buttons for its takes](docs/claude.jpg)
 
-Claude cannot hear. It works from your words and from measurements, and it says so; you stay the judge. It does not
-pick takes unless you ask. The tools it gets: `overview`, `get_messages`, `reply`, `make_take`, `pick`, `note`,
-`phonemize`, `engine_guide`. Any other MCP client can use the same server.
+Claude cannot hear. It works from your words and from measurements, and says so; you stay the judge. It does not pick
+takes unless you ask, and leaves takes you hid alone. Its tools: `overview`, `get_messages`, `reply`, `make_take`,
+`pick`, `note`, `phonemize`, `engine_guide`. Any other MCP client can use the same server: `tts-takes mcp CONFIG`.
+
+Prefer the command line? `claude mcp add tts-takes --scope project -- "$(which tts-takes)" mcp "$PWD/tts-takes.toml"`
+does the same as `connect-claude`.
 
 ## The manifest
 
 ```json
 {
- "generator": "tts-takes 0.2.0",
+ "generator": "tts-takes 0.3.0",
  "target_lufs": -18.0,
  "gain_applied": false,
  "lines": {

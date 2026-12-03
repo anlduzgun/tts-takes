@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tts-takes"
-version = "0.2.0"
+version = "0.3.0"
 description = "Generate several takes of every narration line with local text-to-speech, listen side by side in the browser, pick the best, export with a manifest."
 readme = "README.md"
 license = { text = "MIT" }
@@ -29,3 +29,17 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 tts_takes = ["page.html", "example/*"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I"]
+ignore = ["E701", "E702", "E731", "E741", "B904"]  # short one-liners and `l` for a script line are deliberate
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff.format]
+quote-style = "single"

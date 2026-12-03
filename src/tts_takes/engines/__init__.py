@@ -3,6 +3,7 @@
 An engine turns text into a mono float32 waveform. To add one, write a class with the interface below (see kokoro.py
 for an example) and either register it in ENGINES or name it in the config as "package.module:ClassName".
 """
+
 import importlib
 
 ENGINES = {
@@ -52,7 +53,9 @@ def engine_class(name):
 
 def ask(question):
     """Ask before a download. TTS_TAKES_YES=1 answers yes without asking (for scripts)."""
-    import os, sys
+    import os
+    import sys
+
     if os.environ.get('TTS_TAKES_YES') == '1':
         return True
     if not sys.stdin or not sys.stdin.isatty():

@@ -1,0 +1,24 @@
+# Changelog
+
+## 0.3.0
+
+- The notebook: Claude's answers on the page carry buttons that play the takes it made, compare each with the take it
+  came from (A/B), or pick it. Messages are numbered and show which ones an answer replies to.
+- A/B on any take made from another one (`b`), and Hide/Restore for takes you are done with (`h`); hidden takes are kept
+  and can be shown again per line.
+- `tts-takes doctor` checks what is installed and what is missing; `tts-takes connect-claude` writes the project's
+  `.mcp.json`.
+- "Copy prompt for Claude Code" in the notebook.
+- Lint (ruff), formatting, and tests on Linux and macOS with Python 3.10–3.13 in CI.
+
+## 0.2.0
+
+- Tweak panel: change any setting, the voice (also blends), the text or Kokoro's phonemes, and get a new take next to
+  the old one.
+- Emphasis for Kokoro: raise the `[[marked]]` words and put a beat of silence before them, using Kokoro's own timings.
+- `tts-takes mcp`: an MCP server so Claude Code can read the takes and your messages, make takes and answer on the page.
+- Measurements now include pauses inside a take and a rough pitch.
+
+## 0.1.0
+
+- Generate takes with Kokoro and Chatterbox, listen and pick on a local page, export with a manifest.

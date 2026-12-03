@@ -3,6 +3,7 @@ the engine's own Python environment (Kokoro and Chatterbox cannot share one).
 
 `python -m tts_takes.worker --phonemize ENGINE OPTIONS_JSON SETTINGS_JSON TEXT` prints the engine's phonemes for TEXT as JSON.
 """
+
 import json
 import os
 import re
@@ -38,7 +39,7 @@ def find_span(words, mark_phonemes):
     want = [STRESS.sub('', w) for w in mark_phonemes.split()]
     have = [STRESS.sub('', w[0]) for w in words]
     for i in range(len(have) - len(want), -1, -1):
-        if have[i:i + len(want)] == want:
+        if have[i : i + len(want)] == want:
             return words[i][3], words[i][1], words[i + len(want) - 1][2]
     return None
 
@@ -82,7 +83,9 @@ def run(jobs_path):
             else:
                 span = find_span(words_from_timings(out[2]), eng.phonemize(j['mark'], j['settings']))
                 if span:
-                    x = emphasize(x, sr, *span, gain_db=float(emph.get('gain_db') or 0), pause_ms=float(emph.get('pause_ms') or 0))
+                    x = emphasize(
+                        x, sr, *span, gain_db=float(emph.get('gain_db') or 0), pause_ms=float(emph.get('pause_ms') or 0)
+                    )
                 else:
                     extra = '  (emphasis skipped: marked words not found in the reading)'
         y = trim(x, sr)
@@ -90,7 +93,11 @@ def run(jobs_path):
         tmp = j['out'] + '.part.wav'
         sf.write(tmp, y, sr, subtype='PCM_16')
         os.replace(tmp, j['out'])
-        print(f'[{spec["engine"]}] {i + 1}/{len(spec["jobs"])}  {j["label"]}  {len(y) / sr:.2f} s  ({time.time() - t0:.1f} s){extra}', flush=True)
+        print(
+            f'[{spec["engine"]}] {i + 1}/{len(spec["jobs"])}  {j["label"]}  {len(y) / sr:.2f} s'
+            f'  ({time.time() - t0:.1f} s){extra}',
+            flush=True,
+        )
 
 
 def phonemize(engine, options_json, settings_json, text):
