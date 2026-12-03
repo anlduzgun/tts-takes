@@ -46,6 +46,11 @@ take needs the other engine, tts-takes finds `.venv-<engine>` in this folder and
 
 `tts-takes doctor` shows what is installed and what is missing, with the fix for each.
 
+**Each engine runs as one process that keeps its model loaded**, shared by the page, Claude and the terminal, so only
+the first take after a while waits for the model (Chatterbox: about 20 s). It stops after 10 minutes without use and
+frees its memory. `tts-takes engines` shows which are running, `tts-takes engines stop` stops them now, and
+`TTS_TAKES_ENGINE_IDLE=0` stops each one right after use.
+
 **Model files are downloaded only after you say yes.** On first use each engine names what it needs, where from, how
 big and under which licence, and asks. `--yes` skips the question for scripts. Kokoro's files are checked against
 known SHA-256 sums.
@@ -215,8 +220,11 @@ An engine has two parts:
   [`src/tts_takes/catalog/kokoro.toml`](src/tts_takes/catalog/kokoro.toml) for every field.
 - **An adapter**, a small class: `load()` once, then `synth(text, settings, seed, phonemes=None)` returns a mono float32
   array and a sample rate (and, if the engine can, the timing of every phoneme, which turns on emphasis). See
-  [`src/tts_takes/engines/kokoro.py`](src/tts_takes/engines/kokoro.py). It runs in the engine's own process and
-  environment, so it may need packages tts-takes itself cannot import.
+  [`src/tts_takes/engines/kokoro.py`](src/tts_takes/engines/kokoro.py). It subclasses `tts_takes_engine.Engine` and
+  gets the description as `self.spec`, so it need not hard-code its model files. It runs in the engine's own
+  long-lived process and environment, which needs only the small `tts_takes_engine` package, not tts-takes itself.
+  tts-takes talks to that process in JSON lines; the protocol is described in
+  [`src/tts_takes_engine/host.py`](src/tts_takes_engine/host.py).
 
 tts-takes looks for a description in `~/.tts-takes/engines/<name>/engine.toml` (set `TTS_TAKES_HOME` to move that
 folder), then in its own [`catalog/`](src/tts_takes/catalog/) (Kokoro and Chatterbox). An engine named in a take as

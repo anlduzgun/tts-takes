@@ -8,8 +8,7 @@ import hashlib
 import os
 import urllib.request
 
-from ..specs import find
-from . import Engine, ask
+from tts_takes_engine import Engine, ask, log
 
 # the first letter of a voice name is its language
 LANG = {'a': 'en-us', 'b': 'en-gb', 'e': 'es', 'f': 'fr-fr', 'h': 'hi', 'i': 'it', 'j': 'ja', 'p': 'pt-br', 'z': 'cmn'}
@@ -19,7 +18,9 @@ class KokoroEngine(Engine):
     name = 'kokoro'  # settings, controls, capabilities and model files: catalog/kokoro.toml
 
     def model_dir(self):
-        return find('kokoro').model_dir(self.options)
+        m = self.spec.get('models', {})
+        d = self.options.get('model_dir') or os.environ.get(m.get('dir_env', '')) or m.get('default_dir', '')
+        return os.path.expanduser(d)
 
     def list_voices(self):
         """The voice names, read from the voices file without loading the model (works in any environment)."""
@@ -31,10 +32,9 @@ class KokoroEngine(Engine):
     def load(self):
         from kokoro_onnx import Kokoro
 
-        spec = find('kokoro')
         d = self.model_dir()
-        files = {f['file']: f for f in spec.model_files()}
-        release = spec.models['base_url']
+        files = {f['file']: f for f in self.spec['models']['files']}
+        release = self.spec['models']['base_url']
         missing = [f for f in files if not os.path.exists(os.path.join(d, f))]
         if missing:
             q = (
@@ -46,7 +46,7 @@ class KokoroEngine(Engine):
                 raise SystemExit('Kokoro model files missing; nothing downloaded.')
             os.makedirs(d, exist_ok=True)
             for f in missing:
-                print('downloading', f, flush=True)
+                log(f'downloading {f} ({files[f]["size"]})')
                 tmp = os.path.join(d, f + '.part')
                 urllib.request.urlretrieve(release + f, tmp)
                 h = hashlib.sha256()

@@ -10,8 +10,7 @@ import os
 
 import numpy as np
 
-from ..specs import find
-from . import Engine, ask
+from tts_takes_engine import Engine, ask, log
 
 
 class ChatterboxEngine(Engine):
@@ -27,9 +26,9 @@ class ChatterboxEngine(Engine):
         dev = self.options.get('device') or (
             'cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'
         )
-        spec = find('chatterbox')
-        repo, weights = spec.models['hf_repo'], spec.models['files']
-        local = self.options.get('model_dir') or os.environ.get(spec.models['dir_env'])
+        m = self.spec['models']
+        repo, weights = m['hf_repo'], m['files']
+        local = self.options.get('model_dir') or os.environ.get(m['dir_env'])
         if local:
             self.model = ChatterboxTTS.from_local(os.path.expanduser(local), dev)
         else:
@@ -41,6 +40,7 @@ class ChatterboxEngine(Engine):
                     'They go into the Hugging Face cache (HF_HOME). Download?' % repo
                 ):
                     raise SystemExit('Chatterbox weights missing; nothing downloaded.')
+                log('downloading the Chatterbox weights (about 3 GB); this takes a while')
             self.model = ChatterboxTTS.from_pretrained(dev)
         self.watermarker = perth.PerthImplicitWatermarker()
 

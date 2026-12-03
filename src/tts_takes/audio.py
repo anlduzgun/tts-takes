@@ -6,23 +6,7 @@ import numpy as np
 import soundfile as sf
 from scipy.signal import lfilter
 
-
-def trim(x, sr, head=0.03, tail=0.12):
-    """Cut silence before the first and after the last sound, keep a short tail, fade the edges."""
-    env = np.abs(x)
-    if env.size == 0:
-        return x
-    thr = max(0.004, env.max() * 0.012)
-    idx = np.nonzero(env > thr)[0]
-    if len(idx) == 0:
-        return x
-    a, b = max(0, idx[0] - int(head * sr)), min(len(x), idx[-1] + int(tail * sr))
-    y = x[a:b].astype(np.float32).copy()
-    n = min(int(0.008 * sr), len(y) // 2)
-    if n:
-        y[:n] *= np.linspace(0, 1, n)
-        y[-n:] *= np.linspace(1, 0, n)
-    return y
+from tts_takes_engine.audio import trim  # noqa: F401  (trimming happens in the engine process; kept here for callers)
 
 
 def _k_weighting(sr):

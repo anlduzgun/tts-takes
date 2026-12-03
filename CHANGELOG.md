@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Each engine now runs as one long-lived process that keeps its model loaded, shared by the page, Claude's MCP server
+  and the terminal (over a local socket). Only the first take waits for the model; Chatterbox's second run of the same
+  command took 7 s instead of 32 s. It stops after 10 minutes without use (`TTS_TAKES_ENGINE_IDLE`).
+  `tts-takes engines` lists the engines and which are running; `tts-takes engines stop` frees their memory.
+- The engine side is a separate small package, `tts_takes_engine` (adapter base class, protocol, emphasis and
+  trimming), which does not import tts-takes. Adapters get their description as `self.spec`. `tts_takes.worker` and
+  the `.jobs/` files are gone. Engines written for earlier versions still import `Engine` and `ask` from
+  `tts_takes.engines`.
 - Engines are described in TOML files (`catalog/kokoro.toml`, `catalog/chatterbox.toml`, or
   `~/.tts-takes/engines/<name>/engine.toml`): settings, controls, capabilities, packages and model files. The main
   process reads these and no longer imports engine code; voice lists come from the engine's own environment. Nothing

@@ -7,6 +7,7 @@
   tts-takes export [CONFIG] [--to DIR]    copy the picked takes and write manifest.json
   tts-takes status [CONFIG]               lines, takes and picks so far
   tts-takes voices                        the built-in Kokoro voices
+  tts-takes engines [stop [NAME]]         the engines, and which are running (stop: free their memory)
   tts-takes watermark FILE...             check files for Chatterbox's Perth watermark
   tts-takes doctor [CONFIG]               what is installed and what is missing
   tts-takes connect-claude [CONFIG]       let Claude Code read the notebook (writes .mcp.json)
@@ -18,6 +19,7 @@ CONFIG defaults to tts-takes.toml in the current folder.
 import argparse
 import os
 import sys
+import time
 from importlib import resources
 
 
@@ -105,6 +107,31 @@ def cmd_voices(a):
     )
 
 
+def cmd_engines(a):
+    from .engine_client import idle_seconds, running, stop
+    from .specs import find, known
+
+    if a.action == 'stop':
+        n = stop(a.name)
+        print(f'stopped {n} engine process(es)' if n else 'no engine process was running')
+        return
+    procs = running()
+    for name in known():
+        s = find(name)
+        caps = [c for c, on in (('seed', not s.deterministic), ('timings', s.timed), ('phonemes', s.phonemes)) if on]
+        mine = [p for p in procs if p['engine'] == name]
+        state = ', '.join(f'running (pid {p["pid"]}, for {(time.time() - p["started"]) / 60:.0f} min)' for p in mine)
+        print(f'{name:<12} {s.title}')
+        print(f'{"":<12} {", ".join(s.languages) or "-"}; {", ".join(caps) or "no seed"}; {s.source}')
+        if state:
+            print(f'{"":<12} {state}')
+    idle = idle_seconds()
+    print(
+        f'\nAn engine process keeps its model loaded and stops after {idle / 60:g} min without use '
+        '(TTS_TAKES_ENGINE_IDLE, in seconds). `tts-takes engines stop` stops them now.'
+    )
+
+
 def cmd_watermark(a):
     try:
         import perth
@@ -183,6 +210,11 @@ def main(argv=None):
     s = sub.add_parser('voices', help='list the built-in Kokoro voices')
     s.set_defaults(fn=cmd_voices)
 
+    s = sub.add_parser('engines', help='the engines, and which are running')
+    s.add_argument('action', nargs='?', choices=['stop'], help='stop running engine processes (frees their memory)')
+    s.add_argument('name', nargs='?', help='only this engine')
+    s.set_defaults(fn=cmd_engines)
+
     s = sub.add_parser('watermark', help="check files for Chatterbox's Perth watermark")
     s.add_argument('files', nargs='+')
     s.set_defaults(fn=cmd_watermark)
@@ -202,7 +234,12 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.cmd != 'mcp' and hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(line_buffering=True)  # progress shows up in order even when piped to a file
-    a.fn(a)
+    from .engine_client import EngineError
+
+    try:
+        a.fn(a)
+    except EngineError as e:
+        raise SystemExit(str(e))
 
 
 if __name__ == '__main__':

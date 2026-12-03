@@ -41,7 +41,7 @@ def test_trim():
 
 
 def test_emphasis_span_and_pause():
-    from tts_takes.worker import emphasize, find_span, words_from_timings
+    from tts_takes_engine.audio import emphasize, find_span, words_from_timings
 
     ph = 'jʊɹ fˈeɪs.'
     t = [(c, i * 0.1, (i + 1) * 0.1) for i, c in enumerate(ph)]

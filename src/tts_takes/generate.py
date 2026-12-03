@@ -5,7 +5,6 @@ import json
 import os
 import random
 import re
-import subprocess
 import sys
 import time
 
@@ -55,43 +54,38 @@ def engine_python(project, engine):
     )
 
 
+def engine_process(project, engine):
+    """The engine's long-lived process (started on first use; see engine_client.py)."""
+    from .engine_client import Engine
+
+    opts = project.engine_opts.get(engine, {}) if project else {}
+    return Engine(engine, find(engine), engine_python(project, engine), opts)
+
+
 def run_engine(project, engine, jobs, log=print):
-    """Run jobs for one engine, in this Python or in the engine's own environment."""
+    """Read jobs with one engine, in its own process and environment."""
     if not jobs:
         return
-    opts = project.engine_opts.get(engine, {})
-    os.makedirs(project.file('.jobs'), exist_ok=True)
-    path = project.file('.jobs', f'{engine}-{int(time.time() * 1000)}.json')
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump({'engine': engine, 'options': {k: v for k, v in opts.items() if k != 'python'}, 'jobs': jobs}, f)
-    py = engine_python(project, engine)
+    from .engine_client import terminal_asker
+
+    proc = engine_process(project, engine)
     log(
         f'{engine}: {len(jobs)} take(s) to generate'
-        + ('' if py == sys.executable else f' (using {os.path.relpath(py, project.root)})')
+        + ('' if proc.python == sys.executable else f' (using {os.path.relpath(proc.python, project.root)})')
     )
-    if log is print:  # in a terminal: let the engine talk to the user directly (download questions, progress)
-        if subprocess.call([py, '-m', 'tts_takes.worker', path]) != 0:
-            raise SystemExit(f'{engine} failed (see above)')
-        os.remove(path)
-        return
-    proc = subprocess.Popen(
-        [py, '-m', 'tts_takes.worker', path],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,
-    )
-    tail = []
-    for line in proc.stdout:
-        line = line.rstrip()
-        if line.startswith(f'[{engine}]'):
-            log(line)
-        if line:
-            tail = (tail + [line])[-25:]
-    if proc.wait() != 0:
-        raise RuntimeError(f'{engine} failed:\n' + '\n'.join(tail))
-    os.remove(path)
+    ask, say = terminal_asker(log), (lambda m: log(f'[{engine}] {m}'))
+    conn = proc.connect()
+    try:
+        r = proc.call('load', on_log=say, on_ask=ask, conn=conn)
+        log(f'[{engine}] model ready in {r["seconds"]:.0f} s' if r['fresh'] else f'[{engine}] model already loaded')
+        for i, j in enumerate(jobs):
+            r = proc.call('synth', on_log=say, on_ask=ask, conn=conn, job=j)
+            log(
+                f'[{engine}] {i + 1}/{len(jobs)}  {j["label"]}  {r["duration"]:.2f} s  ({r["seconds"]:.1f} s)'
+                + (f'  ({r["note"]})' if r['note'] else '')
+            )
+    finally:
+        conn.close()
 
 
 def resolve_ref(project, settings):
@@ -389,24 +383,9 @@ def phonemize(project, engine, settings, text):
 
     if not find(engine).phonemes:
         raise SystemExit(f'{engine} does not work with phonemes')
-    opts = {k: v for k, v in project.engine_opts.get(engine, {}).items() if k != 'python'}
-    out = subprocess.run(
-        [
-            engine_python(project, engine),
-            '-m',
-            'tts_takes.worker',
-            '--phonemize',
-            engine,
-            json.dumps(opts),
-            json.dumps(settings or {}),
-            spoken(text, project.pronounce),
-        ],
-        capture_output=True,
-        text=True,
-    )
-    if out.returncode != 0:
-        raise SystemExit(out.stderr.strip().splitlines()[-1] if out.stderr.strip() else 'phonemizing failed')
-    return json.loads(out.stdout.strip().splitlines()[-1])['phonemes']
+    return engine_process(project, engine).call('phonemize', text=spoken(text, project.pronounce), settings=settings or {})[
+        'phonemes'
+    ]
 
 
 def list_voices(project, engine):
@@ -414,12 +393,9 @@ def list_voices(project, engine):
     Empty if it has none, is not installed, or its voice files are not downloaded yet."""
     if find(engine).voices != 'list':
         return []
-    opts = {k: v for k, v in (project.engine_opts.get(engine, {}) if project else {}).items() if k != 'python'}
+    from .engine_client import EngineError
+
     try:
-        py = engine_python(project, engine)
-    except SystemExit:
+        return engine_process(project, engine).call('voices')['voices']
+    except (SystemExit, EngineError, ConnectionError, OSError):
         return []
-    out = subprocess.run([py, '-m', 'tts_takes.worker', '--voices', engine, json.dumps(opts)], capture_output=True, text=True)
-    if out.returncode != 0 or not out.stdout.strip():
-        return []
-    return json.loads(out.stdout.strip().splitlines()[-1])['voices']
