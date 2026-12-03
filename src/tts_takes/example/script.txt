@@ -1,0 +1,10 @@
+# An example script: one line of narration per line of the file.
+# [id] at the start names a line (otherwise they are numbered 01, 02, ...).
+# [[word]] marks the word the voice should lean on. "| max 3.5" is the longest a line may run, in seconds.
+
+[open]  Look up on a clear night.
+        Every star you see is a [[sun]].
+        Some are so far away that their light left them before you were [[born]].   | max 4.5
+        That light has been travelling, without a stop, ever since.
+        At 300,000 kilometres a second.
+[close] Tonight, it finally [[arrives]].

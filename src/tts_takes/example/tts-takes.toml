@@ -1,0 +1,49 @@
+# tts-takes project. Paths are relative to this file.
+title = "Example: starlight"
+script = "script.txt"
+out = "takes"            # takes, picks, notes and the export go here
+target_lufs = -18.0      # loudness the export's gain brings every line to (speech for video: -16 to -20)
+
+# How the engines should read words they might get wrong. Plain text replacements, whole words only.
+[pronounce]
+"300,000" = "three hundred thousand"
+
+# Optional per-engine options.
+# [engines.kokoro]
+# model_dir = "~/.cache/tts-takes/kokoro"        # where the two model files live (downloaded on first use, after asking)
+# python = "../tts-takes/.venv-kokoro/bin/python" # only if Kokoro is installed in another environment
+# [engines.chatterbox]
+# model_dir = "path/to/chatterbox/weights"         # a folder with the five weight files, instead of the Hugging Face cache
+# device = "cpu"                                    # default: cuda, then Apple's mps, then cpu
+
+# One [[takes]] entry per take you want of every line. Each gets its own column on the page.
+
+[[takes]]
+name = "kokoro-adam"
+engine = "kokoro"
+voice = "am_adam"        # `tts-takes voices` lists them
+speed = 0.92
+
+[[takes]]
+name = "kokoro-emma"
+engine = "kokoro"
+voice = "bf_emma"
+speed = 0.95
+
+[[takes]]
+name = "cb-default"
+engine = "chatterbox"    # its built-in voice
+exaggeration = 0.5
+cfg = 0.5
+
+[[takes]]
+name = "cb-onyx"
+engine = "chatterbox"
+# A reference clip gives Chatterbox a voice to speak in. "kokoro:VOICE@SPEED" makes one from a synthetic Kokoro voice,
+# so no real person's voice is copied. A path to a .wav works too: only use a recording of someone who agreed to it.
+ref = "kokoro:am_onyx@0.85"
+exaggeration = 0.4       # liveliness
+cfg = 0.25               # lower = slower, more deliberate
+deepen = 0.95            # play 5% slower and lower (0.85-1.0)
+seeds = [7, 107]         # two takes, one per seed
+note = "slow documentary read"

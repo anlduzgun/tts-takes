@@ -1,0 +1,157 @@
+"""tts-takes: several takes of every narration line, a page to pick the best by ear, an export with a manifest.
+
+  tts-takes init [DIR]                    copy the example project (config + script) into DIR
+  tts-takes generate [CONFIG]             make every take that does not exist yet
+  tts-takes listen [CONFIG]               open the listening page (http://localhost:8765)
+  tts-takes again CONFIG LINE TAKE        one more take of a line with a new seed (also a button on the page)
+  tts-takes export [CONFIG] [--to DIR]    copy the picked takes and write manifest.json
+  tts-takes status [CONFIG]               lines, takes and picks so far
+  tts-takes voices                        the built-in Kokoro voices
+  tts-takes watermark FILE...             check files for Chatterbox's Perth watermark
+
+CONFIG defaults to tts-takes.toml in the current folder.
+"""
+import argparse
+import os
+import shutil
+import sys
+from importlib import resources
+
+
+def _project(path):
+    from .project import Project
+    if not os.path.exists(path):
+        raise SystemExit(f'no config at {path} (make one with `tts-takes init`)')
+    return Project(path)
+
+
+def cmd_init(a):
+    src = resources.files('tts_takes').joinpath('example')
+    os.makedirs(a.dir, exist_ok=True)
+    for name in ('tts-takes.toml', 'script.txt'):
+        dst = os.path.join(a.dir, name)
+        if os.path.exists(dst):
+            print('exists, left alone:', dst)
+            continue
+        with open(dst, 'wb') as f:
+            f.write(src.joinpath(name).read_bytes())
+        print('wrote', dst)
+    print('Next: edit script.txt and the [[takes]] in tts-takes.toml, then run `tts-takes generate`.')
+
+
+def cmd_generate(a):
+    from .generate import generate
+    if a.yes:
+        os.environ['TTS_TAKES_YES'] = '1'
+    p = _project(a.config)
+    n = generate(p, a.lines, a.takes, a.force)
+    if n:
+        print(f'done. Listen with: tts-takes listen {os.path.relpath(a.config)}')
+
+
+def cmd_listen(a):
+    from .server import serve
+    url = f'http://localhost:{a.port}/'
+    if not a.no_browser:
+        import threading, webbrowser
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    serve(a.config, a.port)
+
+
+def cmd_again(a):
+    from .generate import reroll
+    v = reroll(_project(a.config), a.line, a.take)
+    print('new take:', v)
+
+
+def cmd_export(a):
+    from .export import export
+    p = _project(a.config)
+    export(p, p.path(a.to) if a.to else None, a.apply_gain)
+
+
+def cmd_status(a):
+    p = _project(a.config)
+    files, picks = p.load('takes.json', {}), p.load('picks.json', {})
+    print(f'{len(p.lines)} lines, {len(p.takes)} takes per line: {", ".join(p.takes)}')
+    for l in p.lines:
+        have = files.get(l['id'], {})
+        print(f'{l["id"]:>6}  {len(have):2d} takes  {"pick " + picks[l["id"]] if l["id"] in picks else "no pick":<24} {l["text"][:60]}')
+
+
+def cmd_voices(a):
+    from .engines.kokoro import KokoroEngine
+    e = KokoroEngine({})
+    e.load()
+    print(' '.join(e.voices()))
+    print('First letter: language (a American English, b British English, e Spanish, f French, h Hindi, i Italian, j Japanese, '
+          'p Brazilian Portuguese, z Mandarin). Second: f female, m male.')
+
+
+def cmd_watermark(a):
+    try:
+        import perth
+    except ImportError:
+        raise SystemExit('needs the Chatterbox environment (resemble-perth)')
+    from .audio import read_mono
+    wm = perth.PerthImplicitWatermarker()
+    for f in a.files:
+        x, sr = read_mono(f)
+        print(f'{wm.get_watermark(x, sample_rate=sr):.2f}  {f}')
+    print('1.00 = watermark found (AI-generated), 0.00 = none found.')
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog='tts-takes', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    cfg = dict(nargs='?', default='tts-takes.toml', help='the project config (default: tts-takes.toml)')
+
+    s = sub.add_parser('init', help='copy the example project into a folder')
+    s.add_argument('dir', nargs='?', default='.')
+    s.set_defaults(fn=cmd_init)
+
+    s = sub.add_parser('generate', help='make every take that does not exist yet')
+    s.add_argument('config', **cfg)
+    s.add_argument('--lines', nargs='+', metavar='ID', help='only these line ids')
+    s.add_argument('--takes', nargs='+', metavar='NAME', help='only these takes')
+    s.add_argument('--force', action='store_true', help='make them again even if they exist')
+    s.add_argument('--yes', action='store_true', help='download missing model files without asking')
+    s.set_defaults(fn=cmd_generate)
+
+    s = sub.add_parser('listen', help='open the listening page')
+    s.add_argument('config', **cfg)
+    s.add_argument('--port', type=int, default=8765)
+    s.add_argument('--no-browser', action='store_true')
+    s.set_defaults(fn=cmd_listen)
+
+    s = sub.add_parser('again', help='one more take of a line, same settings, new seed')
+    s.add_argument('config')
+    s.add_argument('line')
+    s.add_argument('take')
+    s.set_defaults(fn=cmd_again)
+
+    s = sub.add_parser('export', help='copy the picked takes and write manifest.json')
+    s.add_argument('config', **cfg)
+    s.add_argument('--to', help='destination folder (default: <out>/export)')
+    s.add_argument('--apply-gain', action='store_true', help='write the files already levelled to the target loudness (gain 1 in the manifest)')
+    s.set_defaults(fn=cmd_export)
+
+    s = sub.add_parser('status', help='lines, takes and picks so far')
+    s.add_argument('config', **cfg)
+    s.set_defaults(fn=cmd_status)
+
+    s = sub.add_parser('voices', help='list the built-in Kokoro voices')
+    s.set_defaults(fn=cmd_voices)
+
+    s = sub.add_parser('watermark', help="check files for Chatterbox's Perth watermark")
+    s.add_argument('files', nargs='+')
+    s.set_defaults(fn=cmd_watermark)
+
+    a = ap.parse_args(argv)
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(line_buffering=True)  # progress shows up in order even when piped to a file
+    a.fn(a)
+
+
+if __name__ == '__main__':
+    main()

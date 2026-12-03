@@ -1,0 +1,51 @@
+"""Copy the chosen take of every line to one folder and write manifest.json next to them."""
+import json
+import os
+import shutil
+
+import numpy as np
+import soundfile as sf
+
+from .audio import gain_for
+
+VERSION = '0.1.0'
+
+
+def export(project, dest=None, apply_gain=False, log=print):
+    dest = dest or project.file('export')
+    state = project.load('takes.json', {})
+    picks = project.load('picks.json', {})
+    notes = project.load('notes.json', {})
+    os.makedirs(dest, exist_ok=True)
+    manifest, missing = {}, []
+    for l in project.lines:
+        v = picks.get(l['id'])
+        info = state.get(l['id'], {}).get(v) if v else None
+        if not info:
+            missing.append(l['id'])
+            continue
+        src = project.file(info['file'])
+        name = l['id'] + '.wav'
+        gain = gain_for(info, project.target_lufs)
+        if apply_gain:
+            x, sr = sf.read(src, dtype='float32')
+            sf.write(os.path.join(dest, name), np.clip(x * gain, -1, 1), sr, subtype='PCM_16')
+        else:
+            shutil.copyfile(src, os.path.join(dest, name))
+        t = project.takes.get(info['take'], {})
+        entry = {'file': name, 'dur': round(info['dur'], 2), 'gain': 1.0 if apply_gain else gain,
+                 'lufs': info['lufs'], 'peak_db': info['peak_db'], 'text': l['text'],
+                 'take': v, 'engine': t.get('engine'), 'seed': info['seed'],
+                 'settings': {k: (os.path.basename(s) if k == 'ref' and s else s) for k, s in t.get('settings', {}).items()}}
+        if l.get('max'):
+            entry['max'] = l['max']
+        if notes.get(f'{l["id"]}/{v}'):
+            entry['note'] = notes[f'{l["id"]}/{v}']
+        manifest[l['id']] = entry
+    with open(os.path.join(dest, 'manifest.json'), 'w', encoding='utf-8') as f:
+        json.dump({'generator': f'tts-takes {VERSION}', 'target_lufs': project.target_lufs,
+                   'gain_applied': apply_gain, 'lines': manifest}, f, indent=1, ensure_ascii=False)
+    log(f'exported {len(manifest)} of {len(project.lines)} lines to {dest}')
+    if missing:
+        log('no pick yet for: ' + ' '.join(missing))
+    return {'dest': dest, 'count': len(manifest), 'missing': missing}
