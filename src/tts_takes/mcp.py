@@ -13,9 +13,9 @@ import sys
 import traceback
 
 from . import __version__, messages
-from .engines import ENGINES, engine_class
 from .generate import ensure_measured, make_variant, phonemize, variant_info
 from .project import Project
+from .specs import find, known
 
 INSTRUCTIONS = """tts-takes: narration recorded with local text-to-speech, several takes per line, picked by ear on a local page
 (usually http://localhost:8765) by the person you are working with.
@@ -140,13 +140,13 @@ def _summary(project, line, picks, notes, detail=False):
             'pauses': f.get('pauses'),
             'by': f.get('by', 'config'),
         }
-        defaults = engine_class(inf['engine']).settings
+        defaults = find(inf['engine']).defaults
         d['settings'] = (
             inf['settings']
             if detail
             else {k: x for k, x in inf['settings'].items() if x != defaults.get(k) or k in ('voice', 'ref')}
         )
-        if not engine_class(inf['engine']).deterministic:
+        if not find(inf['engine']).deterministic:
             d['seed'] = inf['seed']
         for k in ('source_text', 'phonemes'):
             if inf.get(k) and (k != 'source_text' or inf[k] != line['text']):
@@ -227,18 +227,19 @@ def call(project, name, a):
         project.update('notes.json', {}, lambda n: n.__setitem__(key, a['text']) if a['text'].strip() else n.pop(key, None))
         return {'ok': True}
     if name == 'phonemize':
-        settings = {**engine_class('kokoro').settings, **({'voice': a['voice']} if a.get('voice') else {})}
+        settings = {**find('kokoro').defaults, **({'voice': a['voice']} if a.get('voice') else {})}
         return {'phonemes': phonemize(project, 'kokoro', settings, a['text'])}
     if name == 'engine_guide':
         return {
             n: {
-                'defaults': engine_class(n).settings,
-                'controls': engine_class(n).controls,
-                'has_seed': not engine_class(n).deterministic,
-                'word_timings_for_emphasis': engine_class(n).timed,
-                'reads_phonemes': engine_class(n).phonemes,
+                'about': find(n).about,
+                'defaults': find(n).defaults,
+                'controls': find(n).controls,
+                'has_seed': not find(n).deterministic,
+                'word_timings_for_emphasis': find(n).timed,
+                'reads_phonemes': find(n).phonemes,
             }
-            for n in ENGINES
+            for n in known()
         }
     raise SystemExit(f'unknown tool {name}')
 

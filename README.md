@@ -207,12 +207,21 @@ included when you wrote one.
 
 ## Adding an engine
 
-An engine is a small class: `load()` once, then `synth(text, settings, seed, phonemes=None)` returns a mono float32
-array and a sample rate (and, if the engine can, the timing of every phoneme, which turns on emphasis). Its `controls`
-describe each setting for the page's sliders and for Claude. See
-[`src/tts_takes/engines/kokoro.py`](src/tts_takes/engines/kokoro.py) (about 100 lines). Register it in
-`ENGINES` in [`engines/__init__.py`](src/tts_takes/engines/__init__.py), or name it in a take as
-`engine = "mypackage.module:MyEngine"`. Each engine runs in its own process, so it may live in its own environment.
+An engine has two parts:
+
+- **A description**, `engine.toml`: its settings with defaults, how the page's sliders and Claude may change them, what
+  it can do (seed, word timings, phonemes, a list of voices), the packages it needs and where its model files are. The
+  main tts-takes process reads only this, so it never imports an engine's code. See
+  [`src/tts_takes/catalog/kokoro.toml`](src/tts_takes/catalog/kokoro.toml) for every field.
+- **An adapter**, a small class: `load()` once, then `synth(text, settings, seed, phonemes=None)` returns a mono float32
+  array and a sample rate (and, if the engine can, the timing of every phoneme, which turns on emphasis). See
+  [`src/tts_takes/engines/kokoro.py`](src/tts_takes/engines/kokoro.py). It runs in the engine's own process and
+  environment, so it may need packages tts-takes itself cannot import.
+
+tts-takes looks for a description in `~/.tts-takes/engines/<name>/engine.toml` (set `TTS_TAKES_HOME` to move that
+folder), then in its own [`catalog/`](src/tts_takes/catalog/) (Kokoro and Chatterbox). An engine named in a take as
+`engine = "mypackage.module:MyEngine"` without a description still works: its class attributes (`settings`,
+`controls`, `deterministic`, `timed`, `phonemes`) are read instead.
 
 ## Voices, consent and the watermark
 

@@ -7,13 +7,55 @@ import socket
 import subprocess
 import sys
 
-from .engines import ENGINES, engine_class
+from .generate import list_voices
+from .specs import find, known
 
 OK, NO, WARN = 'ok ', 'NO ', ' ! '
 
 
 def _line(mark, what, fix=''):
     print(f'  [{mark}] {what}' + (f'\n        -> {fix}' if fix else ''))
+
+
+LATER = 'they are offered for download (with a question) on the first `tts-takes generate`'
+
+
+def _models(spec, opts, py, project):
+    """Report whether the engine's model files are there (as its description lists them). Returns 1 on a problem."""
+    m = spec.models
+    files = [f if isinstance(f, str) else f['file'] for f in m.get('files', [])]
+    if not files:
+        return 0
+    local = spec.model_dir(opts) if not m.get('hf_repo') else (opts.get('model_dir') or os.environ.get(m.get('dir_env', '')))
+    if local:
+        local = os.path.expanduser(local)
+        missing = [f for f in files if not os.path.exists(os.path.join(local, f))]
+        if not missing:
+            voices = len(list_voices(project, spec.name)) if spec.voices == 'list' else 0
+            _line(OK, f'model files in {local}' + (f' ({voices} voices)' if voices else ''))
+            return 0
+        if m.get('hf_repo'):  # a folder given by hand must be complete; nothing is downloaded into it
+            _line(NO, f'model files in {local}: missing {", ".join(missing)}')
+            return 1
+        _line(WARN, f'model files not downloaded yet ({", ".join(missing)})', LATER)
+        return 0
+    r = subprocess.run(
+        [
+            py,
+            '-c',
+            'import sys, json; from huggingface_hub import try_to_load_from_cache as t;'
+            'print(all(isinstance(t(sys.argv[1], f), str) for f in json.loads(sys.argv[2])))',
+            m['hf_repo'],
+            json.dumps(files),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if r.stdout.strip() == 'True':
+        _line(OK, 'model files in the Hugging Face cache')
+    else:
+        _line(WARN, 'model files not downloaded yet' + (f' ({m["size"]})' if m.get('size') else ''), LATER)
+    return 0
 
 
 def doctor(config_path):
@@ -33,20 +75,18 @@ def doctor(config_path):
     else:
         _line(WARN, f'no config at {config_path}', 'make one with `tts-takes init`')
 
-    used = {t['engine'] for t in project.takes.values()} if project else set(ENGINES)
-    for name in ENGINES:
-        if name not in used:
-            continue
+    used = {t['engine'] for t in project.takes.values()} if project else set(known())
+    for name in [n for n in known() if n in used] + sorted(used - set(known())):
         print(f'\n{name}')
         try:
+            spec = find(name)
             py = engine_python(project, name)  # also without a config: the lookup does not need one
         except SystemExit as e:
             problems += 1
             _line(NO, str(e), f'install it: see README, "Install" ({name})')
             continue
-        r = subprocess.run(
-            [py, '-c', f'import {"kokoro_onnx" if name == "kokoro" else "chatterbox"}'], capture_output=True, text=True
-        )
+        module = spec.runtime.get('module') or spec.adapter.partition(':')[0]
+        r = subprocess.run([py, '-c', f'import {module}'], capture_output=True, text=True)
         if r.returncode == 0:
             _line(OK, f'installed ({py if py != sys.executable else "this Python"})')
         else:
@@ -54,48 +94,8 @@ def doctor(config_path):
             _line(NO, f'not importable in {py}', f'reinstall: uv pip install --python {py} -e ".[{name}]"')
             continue
         opts = project.engine_opts.get(name, {}) if project else {}
-        if name == 'kokoro':
-            e = engine_class('kokoro')(opts)
-            from .engines.kokoro import FILES
-
-            missing = [f for f in FILES if not os.path.exists(os.path.join(e.model_dir(), f))]
-            if missing:
-                _line(
-                    WARN,
-                    f'model files not downloaded yet ({", ".join(missing)})',
-                    'they are offered for download (with a question) on the first `tts-takes generate`',
-                )
-            else:
-                _line(OK, f'model files in {e.model_dir()} ({len(e.list_voices())} voices)')
+        problems += _models(spec, opts, py, project)
         if name == 'chatterbox':
-            local = opts.get('model_dir') or os.environ.get('TTS_TAKES_CHATTERBOX_DIR')
-            if local:
-                ok = all(
-                    os.path.exists(os.path.join(os.path.expanduser(local), f))
-                    for f in ('ve.safetensors', 't3_cfg.safetensors', 's3gen.safetensors', 'tokenizer.json')
-                )
-                _line(OK if ok else NO, f'weights in {local}' + ('' if ok else ': some files missing'))
-                problems += not ok
-            else:
-                r = subprocess.run(
-                    [
-                        py,
-                        '-c',
-                        'from huggingface_hub import try_to_load_from_cache as t;'
-                        'print(all(isinstance(t("ResembleAI/chatterbox", f), str) for f in '
-                        '["ve.safetensors","t3_cfg.safetensors","s3gen.safetensors","tokenizer.json","conds.pt"]))',
-                    ],
-                    capture_output=True,
-                    text=True,
-                )
-                if r.stdout.strip() == 'True':
-                    _line(OK, 'weights in the Hugging Face cache')
-                else:
-                    _line(
-                        WARN,
-                        'weights not downloaded yet (about 3 GB)',
-                        'they are offered for download (with a question) on the first `tts-takes generate`',
-                    )
             r = subprocess.run([py, '-c', 'import perth; perth.PerthImplicitWatermarker()'], capture_output=True, text=True)
             if r.returncode == 0:
                 _line(OK, 'watermarker loads')

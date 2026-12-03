@@ -93,11 +93,12 @@ def cmd_status(a):
 
 
 def cmd_voices(a):
-    from .engines.kokoro import KokoroEngine
+    from .generate import list_voices
 
-    e = KokoroEngine({})
-    e.load()
-    print(' '.join(e.voices()))
+    names = list_voices(None, 'kokoro')
+    if not names:
+        raise SystemExit('no Kokoro voices found: is Kokoro installed and its model downloaded? (tts-takes doctor)')
+    print(' '.join(names))
     print(
         'First letter: language (a American English, b British English, e Spanish, f French, h Hindi, i Italian, j Japanese, '
         'p Brazilian Portuguese, z Mandarin). Second: f female, m male.'

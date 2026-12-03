@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Engines are described in TOML files (`catalog/kokoro.toml`, `catalog/chatterbox.toml`, or
+  `~/.tts-takes/engines/<name>/engine.toml`): settings, controls, capabilities, packages and model files. The main
+  process reads these and no longer imports engine code; voice lists come from the engine's own environment. Nothing
+  changes for projects. Engines given as `"package.module:Class"` without a description work as before.
+- `tts-takes doctor` checks every described engine the same way, from its description.
+- `tts-takes voices` works from any environment (it asks Kokoro's).
+- Python 3.10: `tomli` is now installed (it was imported but missing from the dependencies).
 - `tts-takes doctor` no longer crashes in a folder without `tts-takes.toml`: it now finds each engine's Python
   (`TTS_TAKES_<ENGINE>_PYTHON`, then `.venv-<engine>`) without a config too, and reports whether it is installed.
 

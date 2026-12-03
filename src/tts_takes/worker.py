@@ -15,6 +15,7 @@ import soundfile as sf
 
 from .audio import trim
 from .engines import engine_class
+from .specs import find
 
 STRESS = re.compile(r'[ˈˌː.,!?;:—…"“”()\-]')
 
@@ -78,7 +79,7 @@ def run(jobs_path):
         extra = ''
         emph = j.get('emphasis') or {}
         if (emph.get('gain_db') or emph.get('pause_ms')) and j.get('mark'):
-            if not eng.timed:
+            if not find(spec['engine']).timed:
                 extra = '  (emphasis skipped: this engine gives no word timings)'
             else:
                 span = find_span(words_from_timings(out[2]), eng.phonemize(j['mark'], j['settings']))
@@ -103,12 +104,18 @@ def run(jobs_path):
 def phonemize(engine, options_json, settings_json, text):
     eng = engine_class(engine)(json.loads(options_json))
     eng.load()
-    settings = {**eng.settings, **json.loads(settings_json)}
+    settings = {**find(engine).defaults, **json.loads(settings_json)}
     print(json.dumps({'phonemes': eng.phonemize(text, settings)}, ensure_ascii=False), flush=True)
+
+
+def voices(engine, options_json):
+    print(json.dumps({'voices': engine_class(engine)(json.loads(options_json)).list_voices()}), flush=True)
 
 
 if __name__ == '__main__':
     if sys.argv[1] == '--phonemize':
         phonemize(*sys.argv[2:6])
+    elif sys.argv[1] == '--voices':
+        voices(*sys.argv[2:4])
     else:
         run(sys.argv[1])

@@ -21,7 +21,7 @@ if sys.version_info >= (3, 11):
 else:  # pragma: no cover
     import tomli as tomllib
 
-from .engines import engine_class
+from .specs import find
 
 ID = re.compile(r'^\[(?!\[)([A-Za-z0-9_.-]+)\]\s+')
 MAX = re.compile(r'\s*\|\s*max\s+([\d.]+)\s*s?\s*$', re.I)
@@ -93,17 +93,17 @@ class Project:
                 raise SystemExit('every [[takes]] entry needs a name and an engine')
             if not re.fullmatch(r'[A-Za-z0-9_.-]+', name):
                 raise SystemExit(f'take name "{name}": use letters, digits, - _ . only')
-            cls = engine_class(eng)
+            defaults = find(eng).defaults
             seeds = sp.pop('seeds', None) or [sp.pop('seed', 7)]
             sp.pop('seed', None)
             note = sp.pop('note', '')
             emphasis = sp.pop('emphasis', {})
-            unknown = set(sp) - set(cls.settings)
+            unknown = set(sp) - set(defaults)
             if unknown:
                 raise SystemExit(
-                    f'take "{name}": {eng} has no setting {", ".join(sorted(unknown))} (it has: {", ".join(cls.settings)})'
+                    f'take "{name}": {eng} has no setting {", ".join(sorted(unknown))} (it has: {", ".join(defaults)})'
                 )
-            settings = {**cls.settings, **sp}
+            settings = {**defaults, **sp}
             for seed in seeds:
                 n = name if len(seeds) == 1 else f'{name}-s{seed}'
                 if n in out:

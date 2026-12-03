@@ -10,7 +10,7 @@ import sys
 import time
 
 from .audio import measure
-from .engines import engine_class
+from .specs import find
 
 # What a Kokoro voice reads to become a reference clip for Chatterbox (`ref = "kokoro:am_onyx@0.85"`).
 # Written for this project; about ten seconds of calm, even speech.
@@ -28,9 +28,6 @@ def ref_file(project, ref):
     return project.file('refs', f'{voice}@{speed:g}.wav'), voice, speed
 
 
-MODULES = {'kokoro': 'kokoro_onnx', 'chatterbox': 'chatterbox'}
-
-
 def engine_python(project, engine):
     """Which Python runs an engine: the config's `python`, then $TTS_TAKES_<ENGINE>_PYTHON, then this Python if it has
     the engine installed, then .venv-<engine> in the folder tts-takes was installed from (an editable install).
@@ -42,7 +39,7 @@ def engine_python(project, engine):
         if not os.path.exists(py):
             raise SystemExit(f'{engine}: no Python at {py}')
         return py
-    mod = MODULES.get(engine)
+    mod = find(engine).runtime.get('module')
     if mod is None or importlib.util.find_spec(mod):
         return sys.executable
     repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -111,7 +108,7 @@ def resolve_ref(project, settings):
             return settings, None
         return settings, {
             'text': REF_TEXT,
-            'settings': {**engine_class('kokoro').settings, 'voice': voice, 'speed': speed},
+            'settings': {**find('kokoro').defaults, 'voice': voice, 'speed': speed},
             'seed': 0,
             'out': f,
             'label': f'reference clip {voice} at speed {speed:g}',
@@ -344,19 +341,19 @@ def make_variant(
     line = project.line(line_id)
     info = variant_info(project, line_id, base)
     eng = engine or info['engine']
-    cls = engine_class(eng)
-    new = dict(info['settings']) if eng == info['engine'] else dict(cls.settings)
-    unknown = set(settings or {}) - set(cls.settings)
+    spec = find(eng)
+    new = dict(info['settings']) if eng == info['engine'] else dict(spec.defaults)
+    unknown = set(settings or {}) - set(spec.defaults)
     if unknown:
-        raise SystemExit(f'{eng} has no setting {", ".join(sorted(unknown))} (it has: {", ".join(cls.settings)})')
+        raise SystemExit(f'{eng} has no setting {", ".join(sorted(unknown))} (it has: {", ".join(spec.defaults)})')
     new.update(settings or {})
-    if phonemes and not cls.phonemes:
+    if phonemes and not spec.phonemes:
         raise SystemExit(f'{eng} cannot read phonemes')
     src = text if text is not None else (info['source_text'] or line['text'])
     ph = phonemes if phonemes is not None else (info['phonemes'] if text is None else None)
     emph = {**info['emphasis'], **(emphasis or {})}
     if seed is None:
-        seed = info['seed'] if cls.deterministic else random.randrange(1, 2**31)
+        seed = info['seed'] if spec.deterministic else random.randrange(1, 2**31)
     unchanged = (
         eng == info['engine']
         and new == info['settings']
@@ -364,7 +361,7 @@ def make_variant(
         and ph == info['phonemes']
         and emph == info['emphasis']
     )
-    if unchanged and cls.deterministic:
+    if unchanged and spec.deterministic:
         raise SystemExit(f'{eng} reads a line the same way every time; change a setting, the text or the emphasis')
     state = project.load('takes.json', {}).get(line_id, {})
     take = info['take']
@@ -390,8 +387,7 @@ def phonemize(project, engine, settings, text):
     """The engine's phonemes for a text (run in the engine's environment)."""
     from .project import spoken
 
-    cls = engine_class(engine)
-    if not cls.phonemes:
+    if not find(engine).phonemes:
         raise SystemExit(f'{engine} does not work with phonemes')
     opts = {k: v for k, v in project.engine_opts.get(engine, {}).items() if k != 'python'}
     out = subprocess.run(
@@ -411,3 +407,19 @@ def phonemize(project, engine, settings, text):
     if out.returncode != 0:
         raise SystemExit(out.stderr.strip().splitlines()[-1] if out.stderr.strip() else 'phonemizing failed')
     return json.loads(out.stdout.strip().splitlines()[-1])['phonemes']
+
+
+def list_voices(project, engine):
+    """The engine's voice names (for engines with a list of voices), asked in the engine's own environment.
+    Empty if it has none, is not installed, or its voice files are not downloaded yet."""
+    if find(engine).voices != 'list':
+        return []
+    opts = {k: v for k, v in (project.engine_opts.get(engine, {}) if project else {}).items() if k != 'python'}
+    try:
+        py = engine_python(project, engine)
+    except SystemExit:
+        return []
+    out = subprocess.run([py, '-m', 'tts_takes.worker', '--voices', engine, json.dumps(opts)], capture_output=True, text=True)
+    if out.returncode != 0 or not out.stdout.strip():
+        return []
+    return json.loads(out.stdout.strip().splitlines()[-1])['voices']

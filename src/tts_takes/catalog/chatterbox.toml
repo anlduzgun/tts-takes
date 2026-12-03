@@ -1,0 +1,63 @@
+# Engine description, read by tts-takes without importing the engine's code. See kokoro.toml for the fields.
+name = "chatterbox"
+title = "Chatterbox (Resemble AI)"
+adapter = "tts_takes.engines.chatterbox:ChatterboxEngine"
+about = """More natural rhythm, English only, slower and larger. Speaks in its built-in voice or in the voice of a short
+reference clip. Every output carries Resemble AI's inaudible Perth watermark. Retired research code since August 2026."""
+languages = ["en"]
+license = "MIT (code and weights)"
+
+[capabilities]
+seed = true
+timings = false
+phonemes = false
+voices = "clone"        # speaks in the voice of a reference clip (`ref`)
+reference_from = false
+
+[runtime]
+kind = "python"
+python = "3.11"
+module = "chatterbox"   # importable once the packages are installed (how `doctor` checks)
+packages = ["chatterbox-tts", "setuptools<81"]   # setuptools<81: the Perth watermarker needs pkg_resources
+
+[models]
+dir_env = "TTS_TAKES_CHATTERBOX_DIR"     # or `model_dir` under [engines.chatterbox]: a folder with the weight files
+hf_repo = "ResembleAI/chatterbox"        # otherwise: the Hugging Face cache (HF_HOME)
+size = "about 3 GB"
+files = ["ve.safetensors", "t3_cfg.safetensors", "s3gen.safetensors", "tokenizer.json", "conds.pt"]
+
+[settings.ref]
+kind = "ref"
+help = 'Voice to speak in: a ~10 s .wav, "kokoro:VOICE@SPEED" (made locally from a synthetic voice), or empty for the built-in voice. Real people only with consent.'
+
+[settings.exaggeration]
+default = 0.5
+kind = "range"
+min = 0.25
+max = 2.0
+step = 0.05
+help = "Liveliness and emotion. 0.3-0.5 calm, 0.7+ dramatic; high values also speed up."
+
+[settings.cfg]
+default = 0.5
+kind = "range"
+min = 0.0
+max = 1.0
+step = 0.05
+help = "How closely it follows the text and reference. Lower = slower, more deliberate (0.25 worked for slow documentary narration); 0 ignores the reference accent."
+
+[settings.temperature]
+default = 0.8
+kind = "range"
+min = 0.3
+max = 1.5
+step = 0.05
+help = "Randomness. Lower = steadier and flatter, higher = more varied, more mistakes."
+
+[settings.deepen]
+default = 1.0
+kind = "range"
+min = 0.85
+max = 1.0
+step = 0.01
+help = "Below 1: play slower and lower by that factor (0.95 = 5%). The watermark is applied again."

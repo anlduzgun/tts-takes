@@ -1,0 +1,76 @@
+# Engine description, read by tts-takes without importing the engine's code (which lives in the engine's own
+# environment). Settings, controls and capabilities here are what the page, the config check and Claude see.
+name = "kokoro"
+title = "Kokoro 82M (ONNX)"
+adapter = "tts_takes.engines.kokoro:KokoroEngine"
+about = """Fast, 54 built-in voices in nine languages, has a speed setting. Has no seed: the same settings give the same
+reading every time. Gives the timing of every sound, so it supports emphasis, and can read phonemes."""
+languages = ["en-us", "en-gb", "es", "fr-fr", "hi", "it", "ja", "pt-br", "cmn"]
+license = "Apache-2.0 (Kokoro-82M by hexgrad; ONNX conversion by kokoro-onnx, MIT)"
+
+[capabilities]
+seed = false            # deterministic: a re-roll with a new seed gives nothing new
+timings = true          # synth() returns phoneme timings, so marked words can be emphasised afterwards
+phonemes = true         # can read IPA phonemes instead of text
+voices = "list"         # built-in voices (listed by the adapter's list_voices())
+reference_from = true   # other engines can be given a reference clip made from one of its voices ("kokoro:VOICE@SPEED")
+
+[runtime]
+kind = "python"
+python = "3.11"
+packages = ["kokoro-onnx>=0.4"]
+module = "kokoro_onnx"   # importable once the packages are installed (how `doctor` checks)
+
+[models]
+dir_env = "TTS_TAKES_KOKORO_DIR"           # or `model_dir` under [engines.kokoro] in a project's config
+default_dir = "~/.cache/tts-takes/kokoro"
+base_url = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+
+[[models.files]]
+file = "kokoro-v1.0.onnx"
+size = "325 MB"
+sha256 = "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a"
+
+[[models.files]]
+file = "voices-v1.0.bin"
+size = "28 MB"
+sha256 = "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
+
+# One table per setting a take may set: its default (no `default` = empty) and how the page and Claude may change it.
+# kind: range (min, max, step), voice, ref, choice (options; "" = empty) or text.
+[settings.voice]
+default = "af_heart"
+kind = "voice"
+help = 'A built-in voice, or a blend such as "am_onyx:0.7+am_adam:0.3".'
+
+[settings.speed]
+default = 1.0
+kind = "range"
+min = 0.5
+max = 1.6
+step = 0.01
+help = "Reading speed; 1 is normal."
+
+[settings.lang]
+kind = "choice"
+options = ["", "en-us", "en-gb", "es", "fr-fr", "hi", "it", "ja", "pt-br", "cmn"]
+help = "Pronunciation rules; empty = from the voice name."
+
+[settings.sentence_pause]
+default = 0.25
+kind = "range"
+min = 0
+max = 1.5
+step = 0.05
+help = "Seconds of silence after a full stop inside the line."
+
+[settings.clause_pause]
+default = 0.1
+kind = "range"
+min = 0
+max = 0.8
+step = 0.05
+help = "Seconds of silence after a comma, colon or dash."
+
+[ui]
+order = ["voice", "speed", "sentence_pause", "clause_pause", "lang"]   # order of the controls on the page

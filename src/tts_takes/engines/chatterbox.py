@@ -10,51 +10,12 @@ import os
 
 import numpy as np
 
+from ..specs import find
 from . import Engine, ask
-
-REPO = 'ResembleAI/chatterbox'
-WEIGHTS = ['ve.safetensors', 't3_cfg.safetensors', 's3gen.safetensors', 'tokenizer.json', 'conds.pt']
 
 
 class ChatterboxEngine(Engine):
-    name = 'chatterbox'
-    settings = {'ref': None, 'exaggeration': 0.5, 'cfg': 0.5, 'temperature': 0.8, 'deepen': 1.0}
-    controls = {
-        'ref': {
-            'kind': 'ref',
-            'help': 'Voice to speak in: a ~10 s .wav, "kokoro:VOICE@SPEED" (made locally from a '
-            'synthetic voice), or empty for the built-in voice. Real people only with consent.',
-        },
-        'exaggeration': {
-            'kind': 'range',
-            'min': 0.25,
-            'max': 2.0,
-            'step': 0.05,
-            'help': 'Liveliness and emotion. 0.3-0.5 calm, 0.7+ dramatic; high values also speed up.',
-        },
-        'cfg': {
-            'kind': 'range',
-            'min': 0.0,
-            'max': 1.0,
-            'step': 0.05,
-            'help': 'How closely it follows the text and reference. Lower = slower, more deliberate (0.25 worked '
-            'for slow documentary narration); 0 ignores the reference accent.',
-        },
-        'temperature': {
-            'kind': 'range',
-            'min': 0.3,
-            'max': 1.5,
-            'step': 0.05,
-            'help': 'Randomness. Lower = steadier and flatter, higher = more varied, more mistakes.',
-        },
-        'deepen': {
-            'kind': 'range',
-            'min': 0.85,
-            'max': 1.0,
-            'step': 0.01,
-            'help': 'Below 1: play slower and lower by that factor (0.95 = 5%). The watermark is applied again.',
-        },
-    }
+    name = 'chatterbox'  # settings, controls, capabilities and model files: catalog/chatterbox.toml
 
     def load(self):
         os.environ.setdefault('PYTORCH_ENABLE_MPS_FALLBACK', '1')
@@ -66,16 +27,18 @@ class ChatterboxEngine(Engine):
         dev = self.options.get('device') or (
             'cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'
         )
-        local = self.options.get('model_dir') or os.environ.get('TTS_TAKES_CHATTERBOX_DIR')
+        spec = find('chatterbox')
+        repo, weights = spec.models['hf_repo'], spec.models['files']
+        local = self.options.get('model_dir') or os.environ.get(spec.models['dir_env'])
         if local:
             self.model = ChatterboxTTS.from_local(os.path.expanduser(local), dev)
         else:
             from huggingface_hub import try_to_load_from_cache
 
-            if any(not isinstance(try_to_load_from_cache(REPO, f), str) for f in WEIGHTS):
+            if any(not isinstance(try_to_load_from_cache(repo, f), str) for f in weights):
                 if not ask(
                     'Chatterbox needs its weights (about 3 GB) from https://huggingface.co/%s (licence: MIT). '
-                    'They go into the Hugging Face cache (HF_HOME). Download?' % REPO
+                    'They go into the Hugging Face cache (HF_HOME). Download?' % repo
                 ):
                     raise SystemExit('Chatterbox weights missing; nothing downloaded.')
             self.model = ChatterboxTTS.from_pretrained(dev)

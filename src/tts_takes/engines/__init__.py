@@ -1,19 +1,22 @@
 """Speech engines.
 
-An engine turns text into a mono float32 waveform. To add one, write a class with the interface below (see kokoro.py
-for an example) and either register it in ENGINES or name it in the config as "package.module:ClassName".
+An engine turns text into a mono float32 waveform. It has two parts:
+
+- a description, `catalog/<name>.toml` (or `~/.tts-takes/engines/<name>/engine.toml`), with its settings, controls,
+  capabilities and model files. The main process reads only this (see specs.py), so it never imports engine code;
+- an adapter: a class with the interface below, imported only in the engine's own Python environment (by worker.py).
+
+An engine can also be named in a config as "package.module:ClassName" without a description; then the class itself
+must carry `settings`, `controls` and the capability flags below, and is imported to read them.
 """
 
 import importlib
 
-ENGINES = {
-    'kokoro': 'tts_takes.engines.kokoro:KokoroEngine',
-    'chatterbox': 'tts_takes.engines.chatterbox:ChatterboxEngine',
-}
-
 
 class Engine:
     name = 'base'
+    # The attributes below are read only for engines without a description (named as "package.module:Class").
+    # Engines with a catalog/<name>.toml declare all of this there instead.
     #: settings a take may set for this engine, with defaults; anything else in a take is rejected
     settings = {}
     #: how each setting can be changed on the page and by Claude: {setting: {kind, min, max, step, help}}
@@ -42,13 +45,25 @@ class Engine:
     def phonemize(self, text, settings):
         raise NotImplementedError
 
+    def list_voices(self):
+        """Built-in voice names, if the engine can list them without loading the model (for the page's voice menu)."""
+        return []
+
+
+def load_class(path):
+    """Import "package.module:Class"."""
+    mod, _, cls = path.partition(':')
+    if not cls:
+        raise SystemExit(f'engine adapter "{path}": expected "package.module:Class"')
+    return getattr(importlib.import_module(mod), cls)
+
 
 def engine_class(name):
-    path = ENGINES.get(name, name)
-    if ':' not in path:
-        raise SystemExit(f'unknown engine "{name}"; known: {", ".join(ENGINES)} (or give "package.module:Class")')
-    mod, cls = path.split(':', 1)
-    return getattr(importlib.import_module(mod), cls)
+    """The adapter class of an engine, for the engine's own process (worker.py). The main process uses
+    specs.find(name) instead, which does not import the engine's code."""
+    from ..specs import find
+
+    return load_class(find(name).adapter)
 
 
 def ask(question):

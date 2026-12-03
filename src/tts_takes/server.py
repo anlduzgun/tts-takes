@@ -11,27 +11,34 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
 from . import messages
-from .engines import ENGINES, engine_class
 from .export import export
-from .generate import ensure_measured, make_variant, phonemize
+from .generate import ensure_measured, list_voices, make_variant, phonemize
 from .project import Project
+from .specs import find, known
 
 PAGE = resources.files('tts_takes').joinpath('page.html')
 
 
+_voices = {}  # (engine, its options) -> voice names; asking the engine's environment takes a moment
+
+
 def engines_info(project):
     out = {}
-    for name in ENGINES:
-        c = engine_class(name)
+    for name in known():
+        s = find(name)
         info = {
-            'settings': c.settings,
-            'controls': c.controls,
-            'deterministic': c.deterministic,
-            'timed': c.timed,
-            'phonemes': c.phonemes,
+            'title': s.title,
+            'settings': s.defaults,
+            'controls': s.controls,
+            'deterministic': s.deterministic,
+            'timed': s.timed,
+            'phonemes': s.phonemes,
         }
-        if name == 'kokoro':
-            info['voices'] = c(project.engine_opts.get('kokoro', {})).list_voices()
+        if s.voices == 'list':
+            key = (name, json.dumps(project.engine_opts.get(name, {}), sort_keys=True))
+            if not _voices.get(key):  # an empty list is asked again: the files may have been downloaded since
+                _voices[key] = list_voices(project, name)
+            info['voices'] = _voices[key]
         out[name] = info
     return out
 
