@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **One studio for every project.** `tts-takes listen` outside a project opens a home page of all projects: lines
+  picked, lines whose text changed or without takes, notes waiting for Claude, the latest notebook message, takes
+  being made. A project's page is now at `/p/<id>/`, with a link back. `listen` in a project while the studio runs
+  opens that project in it instead of failing on the port.
+- Projects are listed in `~/.tts-takes/projects.toml`, added when used (`init`, `generate`, `listen`, ...) or from
+  the home page, which can also create one. `tts-takes projects [add|remove PATH]`; `tts-takes init --title`.
+- The studio only answers to local addresses and only accepts changes sent as JSON, so another website open in the
+  browser cannot change a project through it.
 - **Edit the script on the page**: change a line's text and `max`, add a line, move or delete one (`e`). The page
   writes `script.txt`, keeping comments and the other lines as they were. `edit_script = false` in the config makes
   the script read-only on the page (for scripts made from another file).

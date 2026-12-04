@@ -10,13 +10,15 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
-from . import scriptfile
+from . import projects, scriptfile
 from .export import export
 from .generate import ensure_measured, generate, list_voices, make_variant, phonemize
 from .project import Project
 from .specs import find, known
 
 PAGE = resources.files('tts_takes').joinpath('page.html')
+HOME = resources.files('tts_takes').joinpath('home.html')
+PROJECT = re.compile(r'/p/([0-9a-f]{10})(/.*)?')
 
 
 _voices = {}  # (engine, its options) -> voice names; asking the engine's environment takes a moment
@@ -111,10 +113,60 @@ class State:
         return job
 
 
-def handler(state):
+class App:
+    """Every project on the list, each with its own page at /p/<id>/, and the home page at /."""
+
+    def __init__(self, config_path=None):
+        self.states = {}
+        self.extra = [os.path.abspath(config_path)] if config_path else []  # shown even if the list cannot be written
+        self.lock = threading.Lock()
+
+    def configs(self):
+        listed = projects.load()
+        return listed + [c for c in self.extra if c not in listed]
+
+    def state(self, project_id):
+        with self.lock:
+            if project_id not in self.states:
+                config = next((c for c in self.configs() if projects.pid(c) == project_id), None)
+                if not config:
+                    return None
+                self.states[project_id] = State(config)
+            return self.states[project_id]
+
+    def summaries(self):
+        out = [projects.summary(c) for c in self.configs()]
+        for s in out:  # jobs started from a page count as busy too
+            st = self.states.get(s['id'])
+            if st and not s.get('busy') and any(j['status'] in ('queued', 'running') for j in st.jobs):
+                s['busy'] = {'by': 'page', 'what': [f'line {j["line"]}' for j in st.jobs if j['status'] in ('queued', 'running')]}
+        return sorted(out, key=lambda s: -(s.get('updated') or 0))
+
+
+LOCAL_HOSTS = ('localhost', '127.0.0.1', '[::1]')
+
+
+def handler(app):
     class H(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             pass
+
+        def local(self):
+            """Only pages of this studio talk to it: the address must be this computer (no other site's name pointing
+            here), and changes must come as JSON, which another site's page cannot send here without asking."""
+            host = (self.headers.get('Host') or '').rsplit(':', 1)[0].lower()
+            return host in LOCAL_HOSTS or host.endswith('.localhost')
+
+        def route(self):
+            """(state, path inside the project) for /p/<id>/..., (None, path) for the home page's own."""
+            path = self.path.split('?')[0]
+            m = PROJECT.fullmatch(path)
+            if not m:
+                return None, path
+            st = app.state(m.group(1))
+            if st is None:
+                raise LookupError('this project is not on the list any more')
+            return st, m.group(2) or ''
 
         def send(self, code, body, ctype='application/json'):
             if not isinstance(body, bytes):
@@ -127,8 +179,24 @@ def handler(state):
             self.wfile.write(body)
 
         def do_GET(self):
-            path = self.path.split('?')[0]
+            if not self.local():
+                return self.send(403, {'error': 'not a local address'})
             try:
+                state, path = self.route()
+            except LookupError as e:
+                return self.send(404, {'error': str(e)})
+            try:
+                if state is None:
+                    if path == '/':
+                        return self.send(200, HOME.read_bytes(), 'text/html; charset=utf-8')
+                    if path == '/api/projects':
+                        return self.send(200, {'tts_takes': True, 'projects': app.summaries(), 'list': projects.list_file()})
+                    return self.send(404, {'error': 'not found'})
+                if path == '':  # /p/<id> -> /p/<id>/, so the page's relative addresses work
+                    self.send_response(301)
+                    self.send_header('Location', self.path.split('?')[0] + '/')
+                    self.end_headers()
+                    return
                 if path == '/':
                     return self.send(200, PAGE.read_bytes(), 'text/html; charset=utf-8')
                 if path == '/api/state':
@@ -180,20 +248,45 @@ def handler(state):
             self.wfile.write(data)
 
         def do_POST(self):
+            if not self.local() or not (self.headers.get('Content-Type') or '').startswith('application/json'):
+                return self.send(403, {'error': 'only the studio page can change things here'})
             n = int(self.headers.get('Content-Length') or 0)
             try:
                 body = json.loads(self.rfile.read(n) or b'{}')
             except ValueError:
                 return self.send(400, {'error': 'bad json'})
             try:
-                return self.post(self.path, body, state.project())
+                state, path = self.route()
+                if state is None:
+                    return self.home_post(path, body)
+                return self.post(state, path, body, state.project())
+            except LookupError as e:
+                return self.send(404, {'error': str(e)})
             except SystemExit as e:
                 return self.send(400, {'error': str(e)})
             except Exception as e:
                 traceback.print_exc()
                 return self.send(500, {'error': str(e)})
 
-        def post(self, path, body, p):
+        def home_post(self, path, body):
+            if path == '/api/projects/add':
+                c = projects.add(body.get('path') or '')
+                return self.send(200, {'id': projects.pid(c)})
+            if path == '/api/projects/new':
+                if not (body.get('folder') or '').strip():
+                    raise SystemExit('give a folder for the new project')
+                title = (body.get('title') or '').strip() or None
+                c, missing = projects.create(body['folder'].strip(), title, log=lambda m: None)
+                return self.send(200, {'id': projects.pid(c), 'missing_engines': missing})
+            if path == '/api/projects/remove':
+                projects.remove(body['id'])
+                with app.lock:
+                    app.states.pop(body['id'], None)
+                app.extra = [c for c in app.extra if projects.pid(c) != body['id']]
+                return self.send(200, {'ok': True})
+            self.send(404, {'error': 'not found'})
+
+        def post(self, state, path, body, p):
             if path == '/api/pick':
                 p.store.pick(body['line'], body.get('variant') or None)
                 return self.send(200, {'ok': True})
@@ -233,11 +326,25 @@ def handler(state):
     return H
 
 
-def serve(config_path, port=8765, host='127.0.0.1'):
-    state = State(config_path)
-    state.project()  # fail early on a bad config
-    srv = ThreadingHTTPServer((host, port), handler(state))
-    print(f'Listening page: http://{"localhost" if host == "127.0.0.1" else host}:{port}/   (Ctrl+C to stop)', flush=True)
+def running(port, host='127.0.0.1'):
+    """Whether a tts-takes studio already answers on this port."""
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(f'http://{host}:{port}/api/projects', timeout=1.5) as r:
+            return bool(json.loads(r.read()).get('tts_takes'))
+    except Exception:
+        return False
+
+
+def serve(config_path=None, port=8765, host='127.0.0.1'):
+    app = App(config_path)
+    if config_path:
+        Project(config_path)  # fail early on a bad config
+    srv = ThreadingHTTPServer((host, port), handler(app))
+    name = 'localhost' if host == '127.0.0.1' else host
+    where = f'http://{name}:{port}/p/{projects.pid(config_path)}/' if config_path else f'http://{name}:{port}/'
+    print(f'Studio: {where}   all projects: http://{name}:{port}/   (Ctrl+C to stop)', flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

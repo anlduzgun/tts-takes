@@ -59,7 +59,7 @@ are checked against it.
 mkdir my-narration && cd my-narration
 tts-takes init            # writes tts-takes.toml and script.txt (a six-line example)
 tts-takes generate        # every line × every take; run it again later and it only makes what is missing
-tts-takes listen          # opens http://localhost:8765
+tts-takes listen          # opens this project's page in the studio, http://localhost:8765
 ```
 
 The example asks for two Kokoro and three Chatterbox takes of each line. If you installed only one engine, delete the
@@ -76,6 +76,17 @@ tts-takes export          # → takes/export/open.wav, 02.wav, … and manifest.
 ```
 
 Picks and notes are saved as you go (`takes/picks.json`, `takes/notes.json`), so you can stop and come back.
+
+### All your projects in one studio
+
+One studio serves every project. Its home page, http://localhost:8765/ (`tts-takes listen` outside a project folder),
+shows each one: how many lines are picked, lines whose text changed or that have no takes yet, notes waiting for
+Claude, its latest notebook message, and whether takes are being made. Click one to open its page (`← Projects` goes
+back). Running `tts-takes listen` in another project while the studio runs just opens that project in it.
+
+A project is on the list once you use it (`init`, `generate`, `listen`, …), or add one from the home page, which
+can also make a new one. The list is a small file you can edit, `~/.tts-takes/projects.toml`; `tts-takes projects`
+shows it, `tts-takes projects add|remove PATH` changes it. Taking a project off the list never touches its files.
 
 ## The script
 

@@ -11,6 +11,7 @@
 body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
 header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:.6rem 1.2rem;display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
 header h1{font-size:1.05rem;margin:0;font-weight:600}
+a.home{color:var(--ink2);font-size:.84rem;text-decoration:none}a.home:hover{color:var(--ink)}
 .count,.busy{color:var(--ink2);font-variant-numeric:tabular-nums;font-size:.88rem}
 .busy{color:var(--claude)}
 .sp{flex:1}
@@ -105,6 +106,7 @@ kbd{font:600 .72rem ui-monospace,Menlo,monospace;border:1px solid var(--line);bo
 </head>
 <body>
 <header>
+  <a class="home" href="/" title="All projects">← Projects</a>
   <h1 id="title">tts-takes</h1>
   <span class="count" id="count"></span>
   <span class="busy" id="busy"></span>
@@ -210,7 +212,7 @@ function lineNeeds(line) {        // what the line's own takes (the config's) la
 
 /* ---------- load and render ---------- */
 async function load() {
-  S = await (await fetch('/api/state')).json();
+  S = await (await fetch('api/state')).json();
   version = S.version;
   $('#title').textContent = S.title; document.title = S.title + ' · tts-takes';
   const keys = new Set(); S.lines.forEach(l => variants(l, true).forEach(v => keys.add(l.id + '/' + v)));
@@ -321,8 +323,8 @@ function bindMsgLinks(root) {
   root.querySelectorAll('[data-play]').forEach(b => b.onclick = e => { e.stopPropagation(); const [i, v] = split(b.dataset.play); playV(i, v); });
   root.querySelectorAll('[data-ab]').forEach(b => b.onclick = e => { e.stopPropagation(); const [i, v] = split(b.dataset.ab); compare(i, v); });
   root.querySelectorAll('[data-pickv]').forEach(b => b.onclick = e => { e.stopPropagation(); const [i, v] = split(b.dataset.pickv); doPick(i, v); if (drawerTab === 'claude') renderThread(); });
-  root.querySelectorAll('[data-done]').forEach(a => a.onclick = e => { e.stopPropagation(); post('/api/message/done', {id: +a.dataset.done}).then(load); });
-  root.querySelectorAll('[data-undone]').forEach(a => a.onclick = e => { e.stopPropagation(); post('/api/message/done', {id: +a.dataset.undone, done: false}).then(load); });
+  root.querySelectorAll('[data-done]').forEach(a => a.onclick = e => { e.stopPropagation(); post('api/message/done', {id: +a.dataset.done}).then(load); });
+  root.querySelectorAll('[data-undone]').forEach(a => a.onclick = e => { e.stopPropagation(); post('api/message/done', {id: +a.dataset.undone, done: false}).then(load); });
 }
 function draw(c, frac) {
   const f = c._f, r = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
@@ -360,7 +362,7 @@ function playV(i, v, then) {             // play a take by name (also a hidden o
   ensureGraph(); if (actx && actx.state === 'suspended') actx.resume();
   const g = $('#match').checked ? gainFor(f) : 1;
   if (gainNode) { gainNode.gain.value = g; audio.volume = 1; } else audio.volume = Math.min(1, g);
-  audio.src = '/' + f.file.split('/').map(encodeURIComponent).join('/') + '?t=' + encodeURIComponent(f.created);
+  audio.src = f.file.split('/').map(encodeURIComponent).join('/') + '?t=' + encodeURIComponent(f.created);
   playing = [i, v];
   const c0 = cardOf(i, v); if (c0) c0.classList.add('playing');
   audio.play().catch(() => {});
@@ -375,7 +377,7 @@ function compare(i, v) {                 // A/B: the take it was made from, then
   playV(i, p, () => setTimeout(() => playV(i, v), 450));
 }
 async function setHidden(line, v, hidden) {
-  try { await post('/api/hide', {line, variant: v, hidden}); await load(); }
+  try { await post('api/hide', {line, variant: v, hidden}); await load(); }
   catch (e) { toast(e.message); }
 }
 function playAll(i) { const n = variants(S.lines[i]).length; let k = 0; const next = () => { if (k < n) play(i, k++, () => setTimeout(next, 350)); }; next(); }
@@ -383,15 +385,15 @@ function playAll(i) { const n = variants(S.lines[i]).length; let k = 0; const ne
 /* ---------- picks, notes, again ---------- */
 function doPick(i, v) {
   const id = S.lines[i].id; S.picks[id] = v; render(); markSel();
-  post('/api/pick', {line: id, variant: v}).catch(() => toast('Could not save the pick'));
+  post('api/pick', {line: id, variant: v}).catch(() => toast('Could not save the pick'));
 }
 async function doAgain(i, v) {
-  try { await post('/api/reroll', {line: S.lines[i].id, variant: v}); toast(`Making one more take of ${S.lines[i].id} like ${v}`); load(); }
+  try { await post('api/reroll', {line: S.lines[i].id, variant: v}); toast(`Making one more take of ${S.lines[i].id} like ${v}`); load(); }
   catch (e) { toast(e.message); }
 }
 function bindNote(inp, line, v) {
   inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') inp.blur(); };
-  inp.onchange = () => { S.notes[`${line}/${v}`] = inp.value; post('/api/note', {line, variant: v, note: inp.value}); };
+  inp.onchange = () => { S.notes[`${line}/${v}`] = inp.value; post('api/note', {line, variant: v, note: inp.value}); };
 }
 function doNote(i, k) {
   const c = cardAt(i, k); if (!c) return;
@@ -428,7 +430,7 @@ function editorEl(l, i) {
   return d;
 }
 function cancelEdit() { editing = null; render(); markSel(); }
-async function scriptChange(body) { const r = await post('/api/script', body); await load(); return r.line; }
+async function scriptChange(body) { const r = await post('api/script', body); await load(); return r.line; }
 async function saveEdit() {
   const e = editing; if (!e) return;
   try {
@@ -456,7 +458,7 @@ async function deleteLine(l) {
 }
 async function makeLineTakes(i) {
   const l = S.lines[i]; if (!l) return;
-  try { await post('/api/generate', {line: l.id}); toast(`Making the takes of line ${l.id}…`); load(); }
+  try { await post('api/generate', {line: l.id}); toast(`Making the takes of line ${l.id}…`); load(); }
   catch (err) { toast(err.message); }
 }
 
@@ -544,7 +546,7 @@ function renderTweak() {
   if (ph) {
     ph.oninput = () => { t.phonemes = ph.value; }; ph.onkeydown = ev => ev.stopPropagation();
     P.querySelector('#tw-getph').onclick = async () => {
-      try { const r = await post('/api/phonemize', {engine: t.engine, settings: t.settings, text: t.text}); t.phonemes = r.phonemes; ph.value = r.phonemes; }
+      try { const r = await post('api/phonemize', {engine: t.engine, settings: t.settings, text: t.text}); t.phonemes = r.phonemes; ph.value = r.phonemes; }
       catch (err) { toast(err.message); } };
     P.querySelector('#tw-clearph').onclick = () => { t.phonemes = ''; ph.value = ''; };
     P.querySelectorAll('[data-ins]').forEach(b => b.onclick = () => { const s = ph.selectionStart; ph.value = ph.value.slice(0, s) + b.dataset.ins + ph.value.slice(ph.selectionEnd); t.phonemes = ph.value; ph.focus(); ph.selectionStart = ph.selectionEnd = s + 1; });
@@ -565,7 +567,7 @@ async function makeTake() {
   if (e.phonemes && (t.phonemes || '') !== (t.orig.phonemes || '')) body.phonemes = t.phonemes;
   if (e.timed) body.emphasis = {gain_db: t.emphasis.gain_db, pause_ms: t.emphasis.pause_ms};
   if (!e.deterministic && !t.newSeed) body.seed = t.seed;
-  try { await post('/api/variant', body); toast(`Making a new take of line ${t.line}…`); load(); }
+  try { await post('api/variant', body); toast(`Making a new take of line ${t.line}…`); load(); }
   catch (err) { toast(err.message); }
 }
 
@@ -592,7 +594,7 @@ function renderClaude(line, variant) {
   const tx = P.querySelector('#cl-text');
   const send = async () => {
     const text = tx.value.trim(); if (!text) return;
-    try { await post('/api/message', {text, line: P._about[0], variant: P._about[1]}); tx.value = ''; toast('Written. Tell Claude Code to read the notebook (the button copies a prompt).'); await load(); renderClaude(); }
+    try { await post('api/message', {text, line: P._about[0], variant: P._about[1]}); tx.value = ''; toast('Written. Tell Claude Code to read the notebook (the button copies a prompt).'); await load(); renderClaude(); }
     catch (err) { toast(err.message); }
   };
   tx.onkeydown = ev => { ev.stopPropagation(); if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) send(); };
@@ -618,7 +620,7 @@ function renderThread() {
 /* ---------- live updates: takes made by Claude, the terminal or this page appear by themselves ---------- */
 async function poll() {
   try {
-    const r = await (await fetch('/api/version')).json();
+    const r = await (await fetch('api/version')).json();
     $('#busy').textContent = r.busy ? (r.busy.by === 'claude' ? 'Claude is making ' : 'Making ') + r.busy.what.join(', ') + '…' : '';
     const typing = document.activeElement && document.activeElement.closest('#list') && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);  // a note or a line being written
     if ((r.version !== version || r.running) && !typing) await load();
@@ -643,7 +645,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === ' ') { e.preventDefault(); if (playing) stop(); else play(cur, sel); }
   else if (e.key === 'a') playAll(cur);
   else if (e.key === 'Enter') { if (vs[sel]) { doPick(cur, vs[sel]); go(cur + 1); } }
-  else if (e.key === 'x') { const id = S.lines[cur].id; delete S.picks[id]; render(); markSel(); post('/api/pick', {line: id, variant: null}); }
+  else if (e.key === 'x') { const id = S.lines[cur].id; delete S.picks[id]; render(); markSel(); post('api/pick', {line: id, variant: null}); }
   else if (e.key === 'n') { e.preventDefault(); doNote(cur, sel); }
   else if (e.key === 'b') { if (vs[sel]) compare(cur, vs[sel]); }
   else if (e.key === 'h') { if (vs[sel]) setHidden(S.lines[cur].id, vs[sel], !isHidden(S.lines[cur], vs[sel])); }
@@ -658,7 +660,7 @@ document.addEventListener('keydown', e => {
 });
 $('#helpbtn').onclick = () => $('#help').classList.toggle('hide');
 $('#export').onclick = async () => {
-  try { const r = await post('/api/export', {}); toast(`Exported ${r.count} line(s) to ${r.dest}` + (r.missing.length ? ` – ${r.missing.length} without a pick` : '') + (r.old_text.length ? ` – picked take of an old text: ${r.old_text.join(', ')}` : '')); }
+  try { const r = await post('api/export', {}); toast(`Exported ${r.count} line(s) to ${r.dest}` + (r.missing.length ? ` – ${r.missing.length} without a pick` : '') + (r.old_text.length ? ` – picked take of an old text: ${r.old_text.join(', ')}` : '')); }
   catch (e) { toast('Export failed: ' + e.message); }
 };
 window.addEventListener('resize', () => document.querySelectorAll('canvas').forEach(c => draw(c, 0)));

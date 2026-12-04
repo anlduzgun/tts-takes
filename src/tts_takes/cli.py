@@ -2,7 +2,8 @@
 
   tts-takes init [DIR]                    copy the example project (config + script) into DIR
   tts-takes generate [CONFIG]             make every take that does not exist yet
-  tts-takes listen [CONFIG]               open the listening page (http://localhost:8765)
+  tts-takes listen [CONFIG]               open the listening page (http://localhost:8765); outside a project, all projects
+  tts-takes projects [add|remove PATH]    the projects on the home page
   tts-takes again CONFIG LINE TAKE        one more take of a line with a new seed (also a button on the page)
   tts-takes export [CONFIG] [--to DIR]    copy the picked takes and write manifest.json
   tts-takes status [CONFIG]               lines, takes and picks so far
@@ -23,32 +24,23 @@ import os
 import re
 import sys
 import time
-from importlib import resources
 
 
 def _project(path):
     from .project import Project
+    from .projects import remember
 
     if not os.path.exists(path):
         raise SystemExit(f'no config at {path} (make one with `tts-takes init`)')
-    return Project(path)
+    p = Project(path)
+    remember(p.config_path)  # shown on the home page from now on
+    return p
 
 
 def cmd_init(a):
-    missing = []
-    src = resources.files('tts_takes').joinpath('example')
-    os.makedirs(a.dir, exist_ok=True)
-    for name in ('tts-takes.toml', 'script.txt'):
-        dst = os.path.join(a.dir, name)
-        if os.path.exists(dst):
-            print('exists, left alone:', dst)
-            continue
-        text = src.joinpath(name).read_text(encoding='utf-8')
-        if name == 'tts-takes.toml':
-            text, missing = _only_installed_takes(text)
-        with open(dst, 'w', encoding='utf-8') as f:
-            f.write(text)
-        print('wrote', dst)
+    from .projects import create
+
+    _, missing = create(a.dir, a.title)
     if missing:
         print(
             f'The example takes for {", ".join(missing)} are commented out: not installed. '
@@ -92,15 +84,44 @@ def cmd_generate(a):
 
 
 def cmd_listen(a):
-    from .server import serve
+    from .projects import pid
+    from .server import running, serve
 
-    url = f'http://localhost:{a.port}/'
+    config = a.config or ('tts-takes.toml' if os.path.exists('tts-takes.toml') else None)
+    path = '/'
+    if config:
+        config = _project(config).config_path
+        path = f'/p/{pid(config)}/'
+    url = f'http://localhost:{a.port}{path}'
+    if running(a.port):  # one studio for every project: open this one's page in the studio already running
+        print(f'tts-takes is already running on port {a.port}: {url}')
+        if not a.no_browser:
+            import webbrowser
+
+            webbrowser.open(url)
+        return
     if not a.no_browser:
         import threading
         import webbrowser
 
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
-    serve(a.config, a.port)
+    serve(config, a.port)
+
+
+def cmd_projects(a):
+    from . import projects
+
+    if a.action in ('add', 'remove') and not a.path:
+        raise SystemExit(f'tts-takes projects {a.action} needs a project folder or its tts-takes.toml')
+    if a.action == 'add':
+        print('on the list:', projects.add(a.path))
+    elif a.action == 'remove':
+        projects.remove(a.path)
+        print('taken off the list (no file was touched):', a.path)
+    for s in projects.summaries():
+        state = s.get('error') or f'{s["picked"]}/{s["lines"]} picked' + (f', {s["changed"]} changed' if s['changed'] else '')
+        print(f'{s["title"] or "?":<34} {state:<28} {s["folder"]}')
+    print(f'({projects.list_file()})')
 
 
 def cmd_again(a):
@@ -229,6 +250,7 @@ def main(argv=None):
 
     s = sub.add_parser('init', help='copy the example project into a folder')
     s.add_argument('dir', nargs='?', default='.')
+    s.add_argument('--title', help='the project title (shown on the pages)')
     s.set_defaults(fn=cmd_init)
 
     s = sub.add_parser('generate', help='make every take that does not exist yet')
@@ -239,11 +261,16 @@ def main(argv=None):
     s.add_argument('--yes', action='store_true', help='download missing model files without asking')
     s.set_defaults(fn=cmd_generate)
 
-    s = sub.add_parser('listen', help='open the listening page')
-    s.add_argument('config', **cfg)
+    s = sub.add_parser('listen', help='open the listening page (outside a project: the home page of all projects)')
+    s.add_argument('config', nargs='?', help='the project config (default: tts-takes.toml here, else the home page)')
     s.add_argument('--port', type=int, default=8765)
     s.add_argument('--no-browser', action='store_true')
     s.set_defaults(fn=cmd_listen)
+
+    s = sub.add_parser('projects', help='the projects on the home page; add or remove one (files are never touched)')
+    s.add_argument('action', nargs='?', choices=['list', 'add', 'remove'], default='list')
+    s.add_argument('path', nargs='?', help='a project folder or its tts-takes.toml (remove: or its id)')
+    s.set_defaults(fn=cmd_projects)
 
     s = sub.add_parser('again', help='one more take of a line, same settings, new seed')
     s.add_argument('config')

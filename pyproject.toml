@@ -27,7 +27,7 @@ tts-takes-engine = { path = "engine", editable = true }
 where = ["src"]
 
 [tool.setuptools.package-data]
-tts_takes = ["page.html", "example/*", "catalog/*/*.toml", "catalog/*/*.py"]
+tts_takes = ["page.html", "home.html", "example/*", "catalog/*/*.toml", "catalog/*/*.py"]
 
 [tool.ruff]
 line-length = 130
