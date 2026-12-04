@@ -13,9 +13,7 @@ from .audio import gain_for
 
 def export(project, dest=None, apply_gain=False, log=print):
     dest = dest or project.file('export')
-    state = project.load('takes.json', {})
-    picks = project.load('picks.json', {})
-    notes = project.load('notes.json', {})
+    state, picks, notes = project.store.takes(), project.store.picks(), project.store.notes()
     os.makedirs(dest, exist_ok=True)
     manifest, missing = {}, []
     for l in project.lines:

@@ -111,7 +111,7 @@ class Project:
                 out[n] = {'name': n, 'engine': eng, 'settings': settings, 'seed': int(seed), 'note': note, 'emphasis': emphasis}
         return out
 
-    # --- session state on disk -------------------------------------------------------------------------------------
+    # --- files in the out folder (store.py decides which hold what) -------------------------------------------------
     def file(self, *p):
         return os.path.join(self.out, *p)
 
@@ -140,19 +140,16 @@ class Project:
             raise SystemExit(f'no line "{line_id}" in the script')
         return l
 
+    @property
+    def store(self):
+        """Takes, picks, notes, hidden takes and messages: read and write them only through this (see store.py)."""
+        from .store import Store
+
+        return Store(self)
+
     def version(self):
-        """Changes whenever the script, the config or any state file changes (the page polls this)."""
-        parts = []
-        for f in (
-            self.config_path,
-            self.script_path,
-            *(self.file(n) for n in ('takes.json', 'picks.json', 'notes.json', 'messages.json', 'hidden.json')),
-        ):
-            try:
-                parts.append(str(os.stat(f).st_mtime_ns))
-            except FileNotFoundError:
-                parts.append('-')
-        return '.'.join(parts)
+        """Changes whenever the script, the config or any state changes (the page polls this)."""
+        return self.store.version()
 
     def save(self, name, data):
         os.makedirs(self.out, exist_ok=True)

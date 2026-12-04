@@ -119,7 +119,7 @@ def cmd_export(a):
 
 def cmd_status(a):
     p = _project(a.config)
-    files, picks = p.load('takes.json', {}), p.load('picks.json', {})
+    files, picks = p.store.takes(), p.store.picks()
     print(f'{len(p.lines)} lines, {len(p.takes)} takes per line: {", ".join(p.takes)}')
     for l in p.lines:
         have = files.get(l['id'], {})

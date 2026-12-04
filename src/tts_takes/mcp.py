@@ -122,8 +122,8 @@ TOOLS = [
 
 
 def _summary(project, line, picks, notes, detail=False):
-    files = project.load('takes.json', {}).get(line['id'], {})
-    hidden = set(project.load('hidden.json', {}).get(line['id'], []))
+    files = project.store.takes_of(line['id'])
+    hidden = set(project.store.hidden().get(line['id'], []))
     takes = []
     for v, f in files.items():
         try:
@@ -171,7 +171,7 @@ def _summary(project, line, picks, notes, detail=False):
 
 
 def call(project, name, a):
-    picks, notes = project.load('picks.json', {}), project.load('notes.json', {})
+    picks, notes = project.store.picks(), project.store.notes()
     if name == 'overview':
         ensure_measured(project)
         lines = [project.line(a['line'])] if a.get('line') else project.lines
@@ -188,7 +188,7 @@ def call(project, name, a):
         if a.get('takes'):
             if not a.get('line'):
                 raise SystemExit('give `line` when naming takes')
-            have = project.load('takes.json', {}).get(a['line'], {})
+            have = project.store.takes_of(a['line'])
             missing = [t for t in a['takes'] if t not in have]
             if missing:
                 raise SystemExit(f'line {a["line"]} has no take {", ".join(missing)}')
@@ -220,11 +220,10 @@ def call(project, name, a):
         }
     if name == 'pick':
         project.line(a['line'])
-        project.update('picks.json', {}, lambda p: p.__setitem__(a['line'], a['variant']))
+        project.store.pick(a['line'], a['variant'], who='claude')
         return {'ok': True}
     if name == 'note':
-        key = f'{a["line"]}/{a["variant"]}'
-        project.update('notes.json', {}, lambda n: n.__setitem__(key, a['text']) if a['text'].strip() else n.pop(key, None))
+        project.store.note(a['line'], a['variant'], a['text'], who='claude')
         return {'ok': True}
     if name == 'phonemize':
         settings = {**find('kokoro').defaults, **({'voice': a['voice']} if a.get('voice') else {})}

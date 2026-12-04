@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Internal: all project state (takes, picks, notes, hidden takes, messages) is read and written through one place,
+  `project.store` (store.py), and every write names who made it. Nothing changes on disk yet; this prepares readable
+  per-line files and a history of who did what.
 - `tts-takes export --to DIR` reads DIR from the current folder, like any path typed on the command line (it was read
   from the config's folder).
 - **Installing changed.** tts-takes comes with no engine: install the command with `uv tool install --editable .`, then

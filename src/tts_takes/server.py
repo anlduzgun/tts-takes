@@ -10,7 +10,6 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
-from . import messages
 from .export import export
 from .generate import ensure_measured, list_voices, make_variant, phonemize
 from .project import Project
@@ -75,11 +74,11 @@ class State:
             'takes': p.takes,
             'engines': engines_info(p),
             'refs': ref_choices(p),
-            'files': p.load('takes.json', {}),
-            'picks': p.load('picks.json', {}),
-            'notes': p.load('notes.json', {}),
-            'hidden': p.load('hidden.json', {}),
-            'messages': messages.all_messages(p),
+            'files': p.store.takes(),
+            'picks': p.store.picks(),
+            'notes': p.store.notes(),
+            'hidden': p.store.hidden(),
+            'messages': p.store.messages(),
             'jobs': self.jobs[-30:],
         }
 
@@ -187,40 +186,13 @@ def handler(state):
 
         def post(self, path, body, p):
             if path == '/api/pick':
-
-                def f(picks):
-                    if body.get('variant'):
-                        picks[body['line']] = body['variant']
-                    else:
-                        picks.pop(body['line'], None)
-
-                p.update('picks.json', {}, f)
+                p.store.pick(body['line'], body.get('variant') or None)
                 return self.send(200, {'ok': True})
             if path == '/api/note':
-                key = f'{body["line"]}/{body["variant"]}'
-
-                def f(notes):
-                    if body.get('note', '').strip():
-                        notes[key] = body['note'].strip()
-                    else:
-                        notes.pop(key, None)
-
-                p.update('notes.json', {}, f)
+                p.store.note(body['line'], body['variant'], body.get('note', ''))
                 return self.send(200, {'ok': True})
             if path == '/api/hide':
-                line, v, hide = body['line'], body['variant'], bool(body.get('hidden', True))
-                if hide and p.load('picks.json', {}).get(line) == v:
-                    raise SystemExit('this take is picked; pick another one before hiding it')
-
-                def f(h):
-                    s = set(h.get(line, []))
-                    (s.add if hide else s.discard)(v)
-                    if s:
-                        h[line] = sorted(s)
-                    else:
-                        h.pop(line, None)
-
-                p.update('hidden.json', {}, f)
+                p.store.hide(body['line'], body['variant'], bool(body.get('hidden', True)))
                 return self.send(200, {'ok': True})
             if path in ('/api/reroll', '/api/variant'):
                 kw = {
@@ -232,10 +204,10 @@ def handler(state):
             if path == '/api/phonemize':
                 return self.send(200, {'phonemes': phonemize(p, body['engine'], body.get('settings') or {}, body['text'])})
             if path == '/api/message':
-                mid = messages.add(p, 'you', body.get('text'), body.get('line'), body.get('variant'))
+                mid = p.store.message('you', body.get('text'), body.get('line'), body.get('variant'))
                 return self.send(200, {'id': mid})
             if path == '/api/message/done':
-                messages.set_done(p, [int(body['id'])], bool(body.get('done', True)))
+                p.store.set_done([int(body['id'])], bool(body.get('done', True)))
                 return self.send(200, {'ok': True})
             if path == '/api/export':
                 r = export(p, apply_gain=bool(body.get('apply_gain')), log=lambda m: None)

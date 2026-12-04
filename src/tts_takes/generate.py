@@ -166,7 +166,7 @@ def _job(
 
 def plan(project, line_ids=None, take_names=None, force=False):
     """Jobs per engine for every (line, take) of the config without a file yet."""
-    state = project.load('takes.json', {})
+    state = project.store.takes()
     per, refs = {}, {}
     for tname, t in project.takes.items():
         if take_names and tname not in take_names:
@@ -201,19 +201,20 @@ def _n(lid):
 
 
 def record(project, jobs):
-    def apply(state):
-        for j in jobs:
-            if not os.path.exists(j['out']):
-                continue
-            m = j['meta']
-            state.setdefault(m['line'], {})[m['variant']] = {
-                **{k: v for k, v in m.items() if k not in ('line', 'variant')},
-                'file': os.path.relpath(j['out'], project.out),
-                'created': time.strftime('%Y-%m-%d %H:%M:%S'),
-                **measure(j['out']),
-            }
-
-    project.update('takes.json', {}, apply)
+    records = []
+    for j in jobs:
+        if not os.path.exists(j['out']):
+            continue
+        m = j['meta']
+        rec = {
+            **{k: v for k, v in m.items() if k not in ('line', 'variant')},
+            'file': os.path.relpath(j['out'], project.out),
+            'created': time.strftime('%Y-%m-%d %H:%M:%S'),
+            **measure(j['out']),
+        }
+        records.append((m['line'], m['variant'], rec))
+    if records:
+        project.store.add_takes(records)
 
 
 class _Busy:
@@ -274,24 +275,20 @@ def generate(project, line_ids=None, take_names=None, force=False, log=print):
 
 def ensure_measured(project):
     """Takes made by an older version lack some measurements; add them (once)."""
-    state = project.load('takes.json', {})
-    todo = [
-        (l, v) for l, vs in state.items() for v, f in vs.items() if 'pauses' not in f and os.path.exists(project.file(f['file']))
-    ]
-    if not todo:
-        return
-
-    def apply(st):
-        for l, v in todo:
-            if v in st.get(l, {}):
-                st[l][v].update(measure(project.file(st[l][v]['file'])))
-
-    project.update('takes.json', {}, apply)
+    state = project.store.takes()
+    todo = {
+        (l, v): project.file(f['file'])
+        for l, vs in state.items()
+        for v, f in vs.items()
+        if 'pauses' not in f and os.path.exists(project.file(f['file']))
+    }
+    if todo:
+        project.store.add_measurements({k: measure(path) for k, path in todo.items()})
 
 
 def variant_info(project, line_id, name):
     """What a variant (or a take of the config) was made with."""
-    rec = project.load('takes.json', {}).get(line_id, {}).get(name)
+    rec = project.store.take(line_id, name)
     take = (rec or {}).get('take') or name.split('~')[0]
     t = project.takes.get(take)
     if rec and rec.get('engine'):
@@ -358,7 +355,7 @@ def make_variant(
     )
     if unchanged and spec.deterministic:
         raise SystemExit(f'{eng} reads a line the same way every time; change a setting, the text or the emphasis')
-    state = project.load('takes.json', {}).get(line_id, {})
+    state = project.store.takes_of(line_id)
     take = info['take']
     k = 2
     while f'{take}~{k}' in state or os.path.exists(project.file('audio', line_id, f'{take}~{k}.wav')):
