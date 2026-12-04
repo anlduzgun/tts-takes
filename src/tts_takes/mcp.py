@@ -167,6 +167,10 @@ def _summary(project, line, picks, notes, detail=False):
     out = {'id': line['id'], 'text': line['text'], 'pick': picks.get(line['id']), 'takes': takes}
     if line.get('max'):
         out['max_s'] = line['max']
+    if detail:  # what happened to the line: who made, picked, noted or changed what (from the project's log)
+        from .store import _event
+
+        out['history'] = [f'{e["time"][:16].replace("T", " ")} {_event(e)}' for e in project.store.history(line['id'])[-25:]]
     return out
 
 

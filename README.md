@@ -101,17 +101,21 @@ tags: [tts-takes]
 ```
 
 The page and Claude read and write these notes. You can too: change `pick` (or `hidden`, or `status`) and the page
-follows within seconds, and the change goes into the history; write a note as `- take: text` under `## Notes`. Add
+follows within seconds; write a note as `- take: text` under `## Notes`. Changes you make in a note (pick, notes,
+hidden takes) go into the log and the note's history like any other, marked *in the note*. Add
 anything else you like, anywhere. tts-takes only changes its own keys in the front matter and the parts between its
 `<!-- tts-takes:... -->` marks. A status you set yourself (say `locked`) is kept.
 
 Every take has a readable `.json` next to its `.wav` (`takes/audio/<line>/<take>.json`): engine, settings, seed, the
 text it read, who made it and from which take, its measurements. Everything that happens is added to
-`takes/log.jsonl`, one line per event: who picked what and what was picked before, notes, notebook messages, script
-edits, takes made or kept aside, exports. Nothing in it is ever changed or removed. (A project made before this kept
-every take in one `takes.json`, and picks, notes and hidden takes in `picks.json`, `notes.json` and `hidden.json`;
-the first time it is opened they are turned into the files above, and the old ones are kept in
-`takes/.tts-takes/old/`.)
+`takes/log.jsonl`, one line per event: who picked what and what was picked before, notes, script edits, takes made
+or kept aside, exports, and the notebook's messages (the notebook is read from the log). Nothing in it is ever
+changed or removed.
+
+A project made with an older tts-takes (`takes.json`, `picks.json`, `notes.json`, `hidden.json`, `messages.json`) is
+turned into these files the first time it is opened; the old files are kept in `takes/.tts-takes/old/`.
+`tts-takes migrate --check` says what would change, `tts-takes migrate [--all]` does it now, for one project or for
+every project on the home page.
 
 ### All your projects in one studio
 
@@ -245,7 +249,7 @@ whether to trust it. (Keep `.mcp.json` out of version control if the project is 
 
 Claude cannot hear. It works from your words and from measurements, and says so; you stay the judge. It does not pick
 takes unless you ask, and leaves takes you hid alone. Its tools: `overview`, `get_messages`, `reply`, `make_take`,
-`pick`, `note`, `phonemize`, `engine_guide`. Any other MCP client can use the same server: `tts-takes mcp CONFIG`.
+`pick`, `note`, `phonemize`, `engine_guide`; `overview` of one line includes its history. Any other MCP client can use the same server: `tts-takes mcp CONFIG`.
 
 Prefer the command line? `claude mcp add tts-takes --scope project -- "$(which tts-takes)" mcp "$PWD/tts-takes.toml"`
 does the same as `connect-claude`.

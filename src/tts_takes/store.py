@@ -32,8 +32,9 @@ import time
 
 from .linenotes import LineNote, new_note
 
-FILES = ('messages.json',)
+FILES = ()
 LEGACY_STATE = ('picks.json', 'notes.json', 'hidden.json')
+LEGACY_MESSAGES = 'messages.json'
 LOG = 'log.jsonl'
 LEGACY_TAKES = 'takes.json'
 NUMBERS = re.compile(r'\[\s*(-?[\d.]+(?:e-?\d+)?(?:,\s*-?[\d.]+(?:e-?\d+)?)*)\s*\]')
@@ -79,6 +80,50 @@ class Store:
         self._converted = True
         self._convert_takes()
         self._convert_state()
+        self._convert_messages()
+
+    def _convert_messages(self):
+        """messages.json into message events in the log, with their own times."""
+        if not os.path.exists(self.p.file(LEGACY_MESSAGES)):
+            return
+        with self.p.locked():
+            if not os.path.exists(self.p.file(LEGACY_MESSAGES)):
+                return
+            msgs = self.p.load(LEGACY_MESSAGES, [])
+            known = {e.get('id') for e in self.history() if e.get('what') == 'message'}
+            for m in sorted(msgs, key=lambda m: m['id']):
+                if m['id'] in known:
+                    continue
+                self.log(
+                    m['from'],
+                    'message',
+                    id=m['id'],
+                    line=m.get('line'),
+                    take=m.get('variant'),
+                    text=m['text'],
+                    takes=m.get('takes') or None,
+                    answers=m.get('answers') or None,
+                    sent=m.get('time'),
+                    how='from messages.json',
+                )
+            answered = {a for m in msgs for a in m.get('answers') or []}
+            done = [m['id'] for m in msgs if m['from'] == 'you' and m.get('done') and m['id'] not in answered]
+            if done:
+                self.log('tts-takes', 'done', ids=sorted(done), how='from messages.json')
+            self._keep_old(LEGACY_MESSAGES)
+        self.log('tts-takes', 'convert', count=len(msgs), why='messages.json turned into events in the log')
+
+    def outdated_files(self):
+        """Files of an older tts-takes that opening the project turns into today's (see _convert)."""
+        old = [n for n in (LEGACY_TAKES, *LEGACY_STATE, LEGACY_MESSAGES) if os.path.exists(self.p.file(n))]
+        if not os.path.isdir(self.p.lines_dir):
+            old.append('(no lines/ notes yet)')
+        return old
+
+    def convert(self):
+        """Turn an older project's files into today's now (opening the project does the same)."""
+        self._converted = False
+        self._convert()
 
     def _keep_old(self, name):
         os.makedirs(self.p.file('.tts-takes', 'old'), exist_ok=True)
@@ -108,10 +153,15 @@ class Store:
                         n.set('status', 'picked')
                         self.log('tts-takes', 'pick', line=line, take=picks[line], how='from picks.json')
                     if hidden.get(line):
-                        n.set('hidden', sorted(set(n.get('hidden') or []) | set(hidden[line])))
+                        n.set('hidden', sorted(set(_as_list(n.get('hidden'))) | set(hidden[line])))
+                        for take in hidden[line]:
+                            self.log('tts-takes', 'hide', line=line, take=take, how='from hidden.json')
                     for take, text in by_line.get(line, {}).items():
                         if take not in n.notes():
                             n.set_note(take, text)
+                            self.log(
+                                'tts-takes', 'note', line=line, take=take, text=' '.join(text.split()), how='from notes.json'
+                            )
 
                 return fn
 
@@ -175,8 +225,16 @@ class Store:
         return os.path.join(self.p.lines_dir, line + '.md')
 
     def _notes(self):
-        """{line: LineNote} for every note in lines/."""
+        """{line: LineNote} for every note in lines/. Changes made in the notes themselves are noticed here."""
         self._convert()
+        out = self._read_notes()
+        if not getattr(self, '_noticed', False):
+            self._noticed = True
+            if self._notice_hand_edits(out):
+                out = self._read_notes()
+        return out
+
+    def _read_notes(self):
         out = {}
         for path in sorted(glob.glob(os.path.join(glob.escape(self.p.lines_dir), '*.md'))):
             try:
@@ -186,24 +244,44 @@ class Store:
                 continue
         return out
 
-    def picks(self):
-        notes = self._notes()
-        out = {line: str(n.get('pick')) for line, n in notes.items() if n.get('pick')}
-        self._notice_hand_picks(out)
-        return out
-
-    def _notice_hand_picks(self, picks):
-        """A pick changed in the note itself (in Obsidian, say) goes into the log too, and the note's table follows."""
-        last = {}
+    def _notice_hand_edits(self, notes):
+        """A pick, note or hidden take changed in a note itself (in Obsidian, say) goes into the log like any other
+        change, and the note's own parts follow. Returns the lines that changed."""
+        pick, note, hid = {}, {}, {}
         for e in self.history():
-            if e.get('what') in ('pick', 'unpick') and e.get('line'):
-                last[e['line']] = e.get('take') if e['what'] == 'pick' else None
-        changed = [line for line in sorted({*picks, *last}) if picks.get(line) != last.get(line)]
-        for line in changed:
-            p = picks.get(line)
-            self.log('you', 'pick' if p else 'unpick', line=line, take=p, before=last.get(line), how='in the note')
+            line, take, what = e.get('line'), e.get('take'), e.get('what')
+            if not line:
+                continue
+            if what in ('pick', 'unpick'):
+                pick[line] = take if what == 'pick' else None
+            elif what == 'note' and take:
+                note[(line, take)] = e.get('text') or ''
+            elif what in ('hide', 'show') and take:
+                hid[(line, take)] = what == 'hide'
+        now_pick = {line: str(n.get('pick')) for line, n in notes.items() if n.get('pick')}
+        now_note = {(line, t): ' '.join(x.split()) for line, n in notes.items() for t, x in n.notes().items()}
+        now_hid = {(line, str(t)): True for line, n in notes.items() for t in _as_list(n.get('hidden'))}
+        changed = set()
+        how = 'in the note'
+        for line in sorted({*now_pick, *pick}):
+            if now_pick.get(line) != pick.get(line):
+                p = now_pick.get(line)
+                self.log('you', 'pick' if p else 'unpick', line=line, take=p, before=pick.get(line), how=how)
+                changed.add(line)
+        for key in sorted({*now_note, *note}):
+            if now_note.get(key, '') != note.get(key, ''):
+                self.log('you', 'note', line=key[0], take=key[1], text=now_note.get(key, ''), how=how)
+                changed.add(key[0])
+        for key in sorted({*now_hid, *hid}):
+            if now_hid.get(key, False) != hid.get(key, False):
+                self.log('you', 'hide' if now_hid.get(key) else 'show', line=key[0], take=key[1], how=how)
+                changed.add(key[0])
         if changed:
-            self.refresh(changed)
+            self.refresh(sorted(changed))
+        return changed
+
+    def picks(self):
+        return {line: str(n.get('pick')) for line, n in self._notes().items() if n.get('pick')}
 
     def notes(self):
         """{"line/take": text}"""
@@ -213,8 +291,7 @@ class Store:
         """{line: [take, ...]}"""
         out = {}
         for line, n in self._notes().items():
-            h = n.get('hidden')
-            h = [h] if isinstance(h, str) else h
+            h = _as_list(n.get('hidden'))
             if h:
                 out[line] = sorted(str(x) for x in h)
         return out
@@ -258,7 +335,7 @@ class Store:
         takes = self.takes_of(line)
         order = [t for t in self.p.takes if t in takes]
         order += sorted((t for t in takes if t not in order), key=lambda t: (takes[t].get('created') or '', t))
-        pick, hidden = n.get('pick'), n.get('hidden') or []
+        pick, hidden = n.get('pick'), [str(x) for x in _as_list(n.get('hidden'))]
         rows = []
         for t in order:
             r = takes[t]
@@ -288,8 +365,33 @@ class Store:
         n.set_block('takes', '\n'.join(['## Takes', *table, '', '## History', *hist]))
 
     def messages(self, open_only=False):
-        msgs = self.p.load('messages.json', [])
-        return [m for m in msgs if m['from'] == 'you' and not m['done']] if open_only else msgs
+        """The notebook, built from the log's message events: [{id, from, text, line, variant, takes, answers, time,
+        done}], oldest first. A message from "you" is done once answered or marked done."""
+        self._convert()
+        msgs = {}
+        for e in self.history():
+            what = e.get('what')
+            if what == 'message' and isinstance(e.get('id'), int):
+                msgs[e['id']] = {
+                    'id': e['id'],
+                    'from': e.get('who'),
+                    'text': e.get('text', ''),
+                    'line': e.get('line'),
+                    'variant': e.get('take'),
+                    'takes': e.get('takes') or [],
+                    'answers': e.get('answers') or [],
+                    'time': e.get('sent') or e['time'].replace('T', ' '),
+                    'done': e.get('who') != 'you',
+                }
+                for a in e.get('answers') or []:
+                    if a in msgs:
+                        msgs[a]['done'] = True
+            elif what in ('done', 'reopen'):
+                for i in e.get('ids') or []:
+                    if i in msgs:
+                        msgs[i]['done'] = what == 'done'
+        out = sorted(msgs.values(), key=lambda m: m['id'])
+        return [m for m in out if m['from'] == 'you' and not m['done']] if open_only else out
 
     def watched(self):
         """The files whose change means the state changed (every change through the store adds to the log)."""
@@ -414,8 +516,7 @@ class Store:
         """Put a take out of the way (it is kept), or bring it back. A picked take cannot be hidden."""
 
         def fn(n):
-            h = n.get('hidden') or []
-            h = [h] if isinstance(h, str) else [str(x) for x in h]
+            h = [str(x) for x in _as_list(n.get('hidden'))]
             if hidden and n.get('pick') == name:
                 raise SystemExit('this take is picked; pick another one before hiding it')
             if (name in h) == hidden:
@@ -432,49 +533,30 @@ class Store:
         if not text:
             raise SystemExit('empty message')
 
-        def apply(msgs):
-            mid = max([m['id'] for m in msgs] + [0]) + 1
-            msgs.append(
-                {
-                    'id': mid,
-                    'from': sender,
-                    'text': text,
-                    'line': line,
-                    'variant': variant,
-                    'takes': list(takes or []),
-                    'answers': sorted(answers or []),
-                    'time': time.strftime('%Y-%m-%d %H:%M:%S'),
-                    'done': sender != 'you',
-                }
+        with self.p.locked():  # the next id, and the event that takes it, in one go
+            mid = max([e['id'] for e in self.history() if e.get('what') == 'message' and isinstance(e.get('id'), int)] + [0]) + 1
+            self.log(
+                sender,
+                'message',
+                id=mid,
+                line=line,
+                take=variant,
+                text=text,
+                takes=list(takes or []) or None,
+                answers=sorted(answers) if answers else None,
             )
-            for m in msgs:
-                if answers and m['id'] in answers:
-                    m['done'] = True
-            return mid
-
-        mid = self.p.update('messages.json', [], apply)
-        self.log(
-            sender,
-            'message',
-            id=mid,
-            line=line,
-            take=variant,
-            text=text,
-            takes=list(takes or []) or None,
-            answers=sorted(answers) if answers else None,
-        )
         if line:
             self.refresh([line])
         return mid
 
     def set_done(self, ids, done=True, who='you'):
-        def apply(msgs):
-            for m in msgs:
-                if m['id'] in ids:
-                    m['done'] = done
-
-        self.p.update('messages.json', [], apply)
         self.log(who, 'done' if done else 'reopen', ids=sorted(ids))
+
+
+def _as_list(v):
+    if v is None or v == '':
+        return []
+    return [v] if isinstance(v, (str, int, float)) else list(v)
 
 
 def _event(e):
@@ -495,10 +577,11 @@ def _event(e):
         return f'{who} picked {t} (before: {e.get("before") or "none"}{how})'
     if what == 'unpick':
         return f'{who} cleared the pick (was {e.get("before")})'
+    how = f' ({e["how"]})' if e.get('how') else ''
     if what == 'note':
-        return f'{who} noted on {t}: {q(e["text"])}' if e.get('text') else f'{who} removed the note on {t}'
+        return (f'{who} noted on {t}: {q(e["text"])}' if e.get('text') else f'{who} removed the note on {t}') + how
     if what in ('hide', 'show'):
-        return f'{who} {"hid" if what == "hide" else "brought back"} {t}'
+        return f'{who} {"hid" if what == "hide" else "brought back"} {t}' + how
     if what == 'message':
         return f'{who} wrote in the notebook: {q(e.get("text", ""))}'
     if what == 'script':

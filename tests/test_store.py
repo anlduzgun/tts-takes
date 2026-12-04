@@ -120,3 +120,70 @@ def test_takes_json_from_before_is_split_once(project):
     assert not os.path.exists(project.file('takes.json'))
     assert json.load(open(project.file('.tts-takes', 'old', 'takes.json'))) == old  # kept, not deleted
     assert [e['what'] for e in s.history()] == ['convert'] and s.history()[0]['count'] == 2
+
+
+def test_messages_live_in_the_log(project):
+    os.makedirs(project.out)
+    old = [
+        {
+            'id': 1,
+            'from': 'you',
+            'text': 'Too fast',
+            'line': 'a',
+            'variant': 'k',
+            'takes': [],
+            'answers': [],
+            'time': '2026-12-01 10:00:00',
+            'done': True,
+        },
+        {
+            'id': 2,
+            'from': 'claude',
+            'text': 'Try k~2',
+            'line': 'a',
+            'variant': None,
+            'takes': ['k~2'],
+            'answers': [1],
+            'time': '2026-12-01 10:05:00',
+            'done': True,
+        },
+        {
+            'id': 3,
+            'from': 'you',
+            'text': 'Line b?',
+            'line': 'b',
+            'variant': None,
+            'takes': [],
+            'answers': [],
+            'time': '2026-12-01 11:00:00',
+            'done': False,
+        },
+    ]
+    with open(project.file('messages.json'), 'w') as f:
+        json.dump(old, f)
+    s = project.store
+    msgs = s.messages()
+    assert [(m['id'], m['from'], m['done'], m['time']) for m in msgs] == [
+        (1, 'you', True, '2026-12-01 10:00:00'),
+        (2, 'claude', True, '2026-12-01 10:05:00'),
+        (3, 'you', False, '2026-12-01 11:00:00'),
+    ]
+    assert msgs[1]['takes'] == ['k~2'] and msgs[1]['answers'] == [1]
+    assert os.path.exists(project.file('.tts-takes', 'old', 'messages.json'))
+    assert s.message('claude', 'Done', line='b', answers={3}) == 4 and s.messages(open_only=True) == []
+
+
+def test_migrate_command(project, capsys, monkeypatch, tmp_path):
+    from tts_takes import cli
+
+    monkeypatch.setenv('TTS_TAKES_HOME', str(tmp_path / 'home'))  # the project list goes there, not into yours
+
+    os.makedirs(project.out)
+    with open(project.file('picks.json'), 'w') as f:
+        json.dump({'a': 'k'}, f)
+    cli.main(['migrate', project.config_path, '--check'])
+    assert 'would convert' in capsys.readouterr().out and os.path.exists(project.file('picks.json'))
+    cli.main(['migrate', project.config_path])
+    assert 'converted' in capsys.readouterr().out and not os.path.exists(project.file('picks.json'))
+    cli.main(['migrate', project.config_path])
+    assert 'up to date' in capsys.readouterr().out

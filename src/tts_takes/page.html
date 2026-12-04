@@ -582,7 +582,7 @@ function renderClaude(line, variant) {
   P.innerHTML = `<h2>Notebook</h2>
     <p class="sub">Write what you hear; Claude reads it when you tell it to and answers here, with buttons for the takes
       it made. Claude cannot hear: it goes by your words and the takes' measurements.
-      Kept in <code>takes/messages.json</code>; connected with <code>tts-takes connect-claude</code>.</p>
+      Kept in the log, <code>takes/log.jsonl</code>; connected with <code>tts-takes connect-claude</code>.</p>
     <div class="ctl"><label>about</label><select id="cl-about"><option value="">the whole narration</option>
       ${S.lines.map(l => `<option value="${esc(l.id)}" ${l.id === line ? 'selected' : ''}>line ${esc(l.id)}: ${esc(l.text.replace(/\[\[|\]\]/g, '').slice(0, 40))}</option>`).join('')}</select>
       ${P._about[1] ? `<div class="help">take: ${esc(P._about[1])} · <a id="cl-novar" style="cursor:pointer;text-decoration:underline">any take</a></div>` : ''}</div>

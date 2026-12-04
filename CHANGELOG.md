@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The notebook's messages are events in `log.jsonl` now (`messages.json` is turned into them, with their times).
+- Notes and hidden takes changed by hand in a line's note are logged too, like picks (`how: in the note`).
+- `tts-takes migrate [CONFIG] [--all] [--check]` turns older projects' files into today's now, or says what would
+  change (opening a project still does it by itself).
+- Claude's `overview` of one line includes the line's history.
 - **A note per line**, `lines/<id>.md` next to the script: pick, status and hidden takes in the front matter, notes
   as `- take: text` under `## Notes`, and a part tts-takes writes with the line's text, its takes (with `![[...]]` to
   play them in Obsidian) and their history. Picks, notes and hidden takes are kept there now instead of

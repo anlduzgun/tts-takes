@@ -88,11 +88,12 @@ def test_a_pick_made_in_obsidian_is_seen(project):
     write(p, 'a', read(p, 'a').replace('pick: k', 'pick: k~2').replace('status: picked', 'status: locked\nhidden:\n  - k~3'))
     s = project().store
     assert s.picks() == {'a': 'k~2'} and s.hidden() == {'a': ['k~3']}
-    e = s.history()[-1]
-    assert (e['who'], e['what'], e['take'], e['before'], e['how']) == ('you', 'pick', 'k~2', 'k', 'in the note')
+    pick, hide = s.history()[-2:]
+    assert (pick['who'], pick['what'], pick['take'], pick['before'], pick['how']) == ('you', 'pick', 'k~2', 'k', 'in the note')
+    assert (hide['what'], hide['take'], hide['how']) == ('hide', 'k~3', 'in the note')
     assert '| ✓ | **k~2** |' not in read(p, 'a') and 'you picked k~2 (before: k, in the note)' in read(p, 'a')
     s.picks()
-    assert len(s.history()) == 2  # noticed once
+    assert len(s.history()) == 3  # noticed once
     assert s.version() != v
     s.pick('a', 'k')
     assert LineNote(read(p, 'a')).get('status') == 'locked'  # a status you set is kept
@@ -112,8 +113,15 @@ def test_old_state_files_become_notes(project, tmp_path):
     assert s.picks() == {'a': 'k'} and s.notes() == {'a/k': 'warm', 'gone/k': 'x'} and s.hidden() == {'b': ['k~2']}
     assert sorted(os.listdir(p.file('.tts-takes', 'old'))) == ['hidden.json', 'notes.json', 'picks.json']
     assert 'not in the script any more' in read(p, 'gone')
-    assert [(e['what'], e.get('how')) for e in s.history()] == [('pick', 'from picks.json'), ('convert', None)]
-    assert s.picks() == {'a': 'k'} and len(s.history()) == 2  # a converted pick is not taken for a hand edit
+    events = [(e['what'], e.get('line'), e.get('how')) for e in s.history()]
+    assert events == [
+        ('pick', 'a', 'from picks.json'),
+        ('note', 'a', 'from notes.json'),
+        ('hide', 'b', 'from hidden.json'),
+        ('note', 'gone', 'from notes.json'),
+        ('convert', None, None),
+    ]
+    assert s.picks() == {'a': 'k'} and len(project().store.history()) == 5  # converted values are not hand edits
 
 
 def test_script_edit_updates_the_note(project):
@@ -123,3 +131,18 @@ def test_script_edit_updates_the_note(project):
     change(project(), 'edit', line='b', text='Two, changed.')
     assert '> Two, changed.' in read(project(), 'b')
     assert 'you changed the text: "Two." → "Two, changed."' in read(project(), 'b')
+
+
+def test_notes_and_hidden_edited_by_hand_are_logged(project):
+    p = project()
+    p.store.note('a', 'k', 'warm')
+    write(p, 'a', read(p, 'a').replace('- k: warm', '- k: warmer\n- k~2: new one').replace('pick:', 'pick:\nhidden: [k~3]'))
+    s = project().store
+    assert s.notes() == {'a/k': 'warmer', 'a/k~2': 'new one'}
+    got = [(e['what'], e.get('take'), e.get('text'), e.get('how')) for e in s.history()[1:]]
+    assert got == [
+        ('note', 'k', 'warmer', 'in the note'),
+        ('note', 'k~2', 'new one', 'in the note'),
+        ('hide', 'k~3', None, 'in the note'),
+    ]
+    assert 'you hid k~3 (in the note)' in read(p, 'a')

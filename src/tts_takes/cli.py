@@ -4,6 +4,7 @@
   tts-takes generate [CONFIG]             make every take that does not exist yet
   tts-takes listen [CONFIG]               open the listening page (http://localhost:8765); outside a project, all projects
   tts-takes projects [add|remove PATH]    the projects on the home page
+  tts-takes migrate [CONFIG] [--all]      turn an older project's files into today's (opening it does the same)
   tts-takes again CONFIG LINE TAKE        one more take of a line with a new seed (also a button on the page)
   tts-takes export [CONFIG] [--to DIR]    copy the picked takes and write manifest.json
   tts-takes status [CONFIG]               lines, takes and picks so far
@@ -122,6 +123,32 @@ def cmd_projects(a):
         state = s.get('error') or f'{s["picked"]}/{s["lines"]} picked' + (f', {s["changed"]} changed' if s['changed'] else '')
         print(f'{s["title"] or "?":<34} {state:<28} {s["folder"]}')
     print(f'({projects.list_file()})')
+
+
+def cmd_migrate(a):
+    from . import projects
+    from .project import Project
+
+    if a.all:
+        configs = projects.load()
+    else:
+        configs = [_project(a.config).config_path]
+    for c in configs:
+        try:
+            p = Project(c)
+        except (SystemExit, Exception) as e:
+            print(f'skipped {projects.short(c)}: {str(e)[:200]}')
+            continue
+        old = p.store.outdated_files()
+        if not old:
+            print(f'up to date: {projects.short(p.root)}')
+            continue
+        if a.check:
+            print(f'would convert {projects.short(p.root)}: {", ".join(old)}')
+            continue
+        p.store.convert()
+        kept = projects.short(p.file('.tts-takes', 'old'))
+        print(f'converted {projects.short(p.root)}: {", ".join(old)} (old files kept in {kept})')
 
 
 def cmd_again(a):
@@ -271,6 +298,12 @@ def main(argv=None):
     s.add_argument('action', nargs='?', choices=['list', 'add', 'remove'], default='list')
     s.add_argument('path', nargs='?', help='a project folder or its tts-takes.toml (remove: or its id)')
     s.set_defaults(fn=cmd_projects)
+
+    s = sub.add_parser('migrate', help="turn an older project's files into today's (opening it does the same)")
+    s.add_argument('config', **cfg)
+    s.add_argument('--all', action='store_true', help='every project on the home page')
+    s.add_argument('--check', action='store_true', help='only say what would change')
+    s.set_defaults(fn=cmd_migrate)
 
     s = sub.add_parser('again', help='one more take of a line, same settings, new seed')
     s.add_argument('config')
