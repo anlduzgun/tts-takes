@@ -24,36 +24,34 @@ Everything runs on your own machine. Nothing is uploaded.
 
 ## Install
 
-Needs Python 3.10–3.13 and [uv](https://docs.astral.sh/uv/) (or plain `python -m venv` and `pip`).
-
-Kokoro and Chatterbox need different versions of numpy, so each gets its own environment. Install one or both:
+Needs [uv](https://docs.astral.sh/uv/) (`brew install uv`, or see its site). It installs Python 3.10–3.13 by itself
+if you do not have one.
 
 ```bash
 git clone https://github.com/<you>/tts-takes && cd tts-takes
-
-# Kokoro: small and fast (about 200 MB of Python packages, then 353 MB of model files on first use)
-uv venv --python 3.11 .venv-kokoro
-uv pip install --python .venv-kokoro/bin/python -e ".[kokoro]"
-
-# Chatterbox: more natural, slower, larger (about 1 GB of Python packages incl. PyTorch, then 3 GB of weights on first use)
-uv venv --python 3.11 .venv-chatterbox
-uv pip install --python .venv-chatterbox/bin/python -e ".[chatterbox]"
+uv tool install --python 3.11 --editable .   # the `tts-takes` command (about 100 MB)
 ```
 
-Run the `tts-takes` command from either environment, e.g. `alias tts-takes="$PWD/.venv-kokoro/bin/tts-takes"`. When a
-take needs the other engine, tts-takes finds `.venv-<engine>` in this folder and runs that engine there. (Or set
-`python = "..."` under `[engines.<name>]` in the config.)
+tts-takes comes with no speech engine. Add the ones you want; each gets its own environment under `~/.tts-takes`, so
+engines that need different package versions (Kokoro and Chatterbox need different numpy) never clash:
 
-`tts-takes doctor` shows what is installed and what is missing, with the fix for each.
+```bash
+tts-takes engines                  # what there is
+tts-takes engine add kokoro        # small and fast: ~130 MB of packages, then 353 MB of model files on first use
+tts-takes engine add chatterbox    # more natural, slower, larger: ~1 GB incl. PyTorch, then 3 GB of weights on first use
+```
+
+`tts-takes doctor` shows what is installed and what is missing, with the fix for each. (To run an engine from an
+environment of your own instead, set `python = "..."` under `[engines.<name>]` in the config.)
 
 **Each engine runs as one process that keeps its model loaded**, shared by the page, Claude and the terminal, so only
 the first take after a while waits for the model (Chatterbox: about 20 s). It stops after 10 minutes without use and
-frees its memory. `tts-takes engines` shows which are running, `tts-takes engines stop` stops them now, and
+frees its memory. `tts-takes engines` shows which are running, `tts-takes engine stop` stops them now, and
 `TTS_TAKES_ENGINE_IDLE=0` stops each one right after use.
 
 **Model files are downloaded only after you say yes.** On first use each engine names what it needs, where from, how
-big and under which licence, and asks. `--yes` skips the question for scripts. Kokoro's files are checked against
-known SHA-256 sums.
+big and under which licence, and asks. `--yes` skips the question for scripts. Files with a known SHA-256 sum (Kokoro's)
+are checked against it.
 
 ## Quick start
 

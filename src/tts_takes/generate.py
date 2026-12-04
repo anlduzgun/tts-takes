@@ -29,8 +29,7 @@ def ref_file(project, ref):
 
 def engine_python(project, engine):
     """Which Python runs an engine: the config's `python`, then $TTS_TAKES_<ENGINE>_PYTHON, then the environment
-    `tts-takes engine add` made (~/.tts-takes/engines/<engine>/venv), then this Python if it has the engine installed,
-    then .venv-<engine> in the folder tts-takes was installed from (the layout before `engine add`).
+    `tts-takes engine add` made (~/.tts-takes/engines/<engine>/venv), then this Python if it has the engine installed.
     `project` may be None (`doctor` without a config): then only the environment variable and the lookup apply."""
     opts = project.engine_opts.get(engine, {}) if project else {}
     py = opts.get('python') or os.environ.get(f'TTS_TAKES_{engine.upper()}_PYTHON')
@@ -47,13 +46,6 @@ def engine_python(project, engine):
     mod = find(engine).runtime.get('module')
     if mod is None or importlib.util.find_spec(mod):
         return sys.executable
-    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    for cand in (
-        os.path.join(repo, f'.venv-{engine}', 'bin', 'python'),
-        os.path.join(repo, f'.venv-{engine}', 'Scripts', 'python.exe'),
-    ):
-        if os.path.exists(cand):
-            return cand
     raise SystemExit(
         f'{engine} is not installed. Add it with `tts-takes engine add {engine}`, or set `python` under '
         f'[engines.{engine}] in the config.'

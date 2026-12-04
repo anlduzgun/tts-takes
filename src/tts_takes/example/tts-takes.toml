@@ -11,7 +11,7 @@ target_lufs = -18.0      # loudness the export's gain brings every line to (spee
 # Optional per-engine options.
 # [engines.kokoro]
 # model_dir = "~/.cache/tts-takes/kokoro"        # where the two model files live (downloaded on first use, after asking)
-# python = "../tts-takes/.venv-kokoro/bin/python" # only if Kokoro is installed in another environment
+# python = "/path/to/python"                      # only to run Kokoro from another environment than `engine add` made
 # [engines.chatterbox]
 # model_dir = "path/to/chatterbox/weights"         # a folder with the five weight files, instead of the Hugging Face cache
 # device = "cpu"                                    # default: cuda, then Apple's mps, then cpu

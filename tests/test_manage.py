@@ -166,3 +166,18 @@ def test_model_download_rejects_a_wrong_file(tmp_path):
     with pytest.raises(SystemExit, match='checksum'):
         models.ensure(spec, {}, lambda q: True, log=lambda m: None)
     assert os.listdir(tmp_path / 'models') == []
+
+
+def test_init_comments_out_takes_of_missing_engines(env, monkeypatch):
+    import tomllib
+
+    from tts_takes import cli
+
+    text = '# config\nscript = "s.txt"\n\n[[takes]]\nname = "a"\nengine = "tone"\nfreq = 300\n\n'
+    text += '[[takes]]\nname = "b"\nengine = "zzz"\n'
+    monkeypatch.setattr(manage, '_uv', lambda: 'uv')
+    manage.add(str(env['src']), yes=True)
+    out, missing = cli._only_installed_takes(text)
+    assert missing == ['zzz']
+    cfg = tomllib.loads(out)
+    assert [t['name'] for t in cfg['takes']] == ['a'] and '# name = "b"' in out

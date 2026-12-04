@@ -2,10 +2,13 @@
 
 ## Unreleased
 
+- **Installing changed.** tts-takes comes with no engine: install the command with `uv tool install --editable .`, then
+  `tts-takes engine add kokoro` and/or `chatterbox`. The `[kokoro]` and `[chatterbox]` extras and the `.venv-<engine>`
+  folders in the repository are no longer used. `tts-takes init` comments out the example takes of engines that are
+  not installed and says how to add them.
 - `tts-takes engine add NAME|FOLDER` installs an engine under `~/.tts-takes/engines/<name>/` (`TTS_TAKES_HOME`) in its
   own environment, made with uv, after showing what it installs and its licence; `engine remove` and `engine update`
-  (which keeps your edited files as `.bak`) go with it. Added engines are found before the old `.venv-<engine>`
-  folders; `tts-takes engines` shows which is used. `engines stop` is now `engine stop`.
+  (which keeps your edited files as `.bak`) go with it. `tts-takes engines` shows where each engine runs from.
 - An engine is now a folder: `engine.toml` and `adapter.py` (Kokoro and Chatterbox in `catalog/`).
 - Model files listed in a description are downloaded in one place, after asking, and checked against their SHA-256
   (Kokoro's adapter no longer downloads anything itself).
@@ -14,7 +17,7 @@
 - Each engine now runs as one long-lived process that keeps its model loaded, shared by the page, Claude's MCP server
   and the terminal (over a local socket). Only the first take waits for the model; Chatterbox's second run of the same
   command took 7 s instead of 32 s. It stops after 10 minutes without use (`TTS_TAKES_ENGINE_IDLE`).
-  `tts-takes engines` lists the engines and which are running; `tts-takes engines stop` frees their memory.
+  `tts-takes engines` lists the engines and which are running; `tts-takes engine stop` frees their memory.
 - The engine side is a separate small package, `tts_takes_engine` (adapter base class, protocol, emphasis and
   trimming), which does not import tts-takes. Adapters get their description as `self.spec`. `tts_takes.worker` and
   the `.jobs/` files are gone. Engines written for earlier versions still import `Engine` and `ask` from

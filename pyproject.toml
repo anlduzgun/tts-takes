@@ -16,11 +16,6 @@ classifiers = [
   "Topic :: Multimedia :: Sound/Audio :: Speech",
 ]
 
-[project.optional-dependencies]
-# Kokoro and Chatterbox need different numpy versions (>=2 and <2), so each goes in its own environment.
-kokoro = ["kokoro-onnx>=0.4"]
-chatterbox = ["chatterbox-tts", "setuptools<81"]  # setuptools<81: Chatterbox's watermarker needs pkg_resources
-
 [project.scripts]
 tts-takes = "tts_takes.cli:main"
 

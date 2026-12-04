@@ -20,6 +20,7 @@ CONFIG defaults to tts-takes.toml in the current folder.
 
 import argparse
 import os
+import re
 import sys
 import time
 from importlib import resources
@@ -34,6 +35,7 @@ def _project(path):
 
 
 def cmd_init(a):
+    missing = []
     src = resources.files('tts_takes').joinpath('example')
     os.makedirs(a.dir, exist_ok=True)
     for name in ('tts-takes.toml', 'script.txt'):
@@ -41,10 +43,41 @@ def cmd_init(a):
         if os.path.exists(dst):
             print('exists, left alone:', dst)
             continue
-        with open(dst, 'wb') as f:
-            f.write(src.joinpath(name).read_bytes())
+        text = src.joinpath(name).read_text(encoding='utf-8')
+        if name == 'tts-takes.toml':
+            text, missing = _only_installed_takes(text)
+        with open(dst, 'w', encoding='utf-8') as f:
+            f.write(text)
         print('wrote', dst)
+    if missing:
+        print(
+            f'The example takes for {", ".join(missing)} are commented out: not installed. '
+            + ' / '.join(f'`tts-takes engine add {n}`' for n in missing)
+            + ' adds them (then remove the # in front of their [[takes]]).'
+        )
     print('Next: edit script.txt and the [[takes]] in tts-takes.toml, then run `tts-takes generate`.')
+
+
+def _only_installed_takes(text):
+    """Comment out the example's [[takes]] whose engine is not installed. Returns (text, [missing engine names])."""
+    from .generate import engine_python
+
+    have, missing, out = {}, [], []
+    for chunk in re.split(r'(?m)^(?=\[\[takes\]\])', text):
+        m = re.search(r'(?m)^engine\s*=\s*"([^"]+)"', chunk)
+        if chunk.startswith('[[takes]]') and m:
+            name = m.group(1)
+            if name not in have:
+                try:
+                    engine_python(None, name)
+                    have[name] = True
+                except SystemExit:
+                    have[name] = False
+                    missing.append(name)
+            if not have[name]:
+                chunk = ''.join(ln if not ln.strip() or ln.startswith('#') else '# ' + ln for ln in chunk.splitlines(True))
+        out.append(chunk)
+    return ''.join(out), missing
 
 
 def cmd_generate(a):
