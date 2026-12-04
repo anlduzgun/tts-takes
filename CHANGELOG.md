@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `tts-takes export --to DIR` reads DIR from the current folder, like any path typed on the command line (it was read
+  from the config's folder).
 - **Installing changed.** tts-takes comes with no engine: install the command with `uv tool install --editable .`, then
   `tts-takes engine add kokoro` and/or `chatterbox`. The `[kokoro]` and `[chatterbox]` extras and the `.venv-<engine>`
   folders in the repository are no longer used. `tts-takes init` comments out the example takes of engines that are

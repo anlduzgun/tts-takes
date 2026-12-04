@@ -114,7 +114,7 @@ def cmd_export(a):
     from .export import export
 
     p = _project(a.config)
-    export(p, p.path(a.to) if a.to else None, a.apply_gain)
+    export(p, os.path.abspath(a.to) if a.to else None, a.apply_gain)  # --to is read from where you are, like any path you type
 
 
 def cmd_status(a):
@@ -246,7 +246,7 @@ def main(argv=None):
 
     s = sub.add_parser('export', help='copy the picked takes and write manifest.json')
     s.add_argument('config', **cfg)
-    s.add_argument('--to', help='destination folder (default: <out>/export)')
+    s.add_argument('--to', help='destination folder, from the current folder (default: <out>/export)')
     s.add_argument(
         '--apply-gain',
         action='store_true',
