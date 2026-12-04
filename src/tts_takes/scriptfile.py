@@ -188,16 +188,29 @@ def change(project, op, **kw):
     by something else (`edit_script = false`)."""
     if not editable(project):
         raise SystemExit('this script is not edited here (edit_script = false in the config): it is made from another file')
+    if op not in ('edit', 'add', 'delete', 'move'):
+        raise SystemExit(f'unknown script change "{op}"')
+    before = {l['id']: l['text'] for l in project.lines}
     with Script(project) as s:
         if op == 'edit':
-            return s.edit(kw['line'], kw.get('text'), kw.get('max', 'keep'))
-        if op == 'add':
-            return s.add(kw.get('text'), after=kw.get('after'), line_id=kw.get('id'), mx=kw.get('max'))
-        if op == 'delete':
-            return s.delete(kw['line'])
-        if op == 'move':
-            return s.move(kw['line'], int(kw.get('by', 1)))
-    raise SystemExit(f'unknown script change "{op}"')
+            lid = s.edit(kw['line'], kw.get('text'), kw.get('max', 'keep'))
+        elif op == 'add':
+            lid = s.add(kw.get('text'), after=kw.get('after'), line_id=kw.get('id'), mx=kw.get('max'))
+        elif op == 'delete':
+            lid = s.delete(kw['line'])
+        else:
+            lid = s.move(kw['line'], int(kw.get('by', 1)))
+        after = next((r['text'] for r in s.lines() if r['id'] == lid), None)
+    project.store.log(
+        kw.get('who', 'you'),
+        'script',
+        op=op,
+        line=lid,
+        text=after if op in ('edit', 'add') else None,
+        before=before.get(lid) if op in ('edit', 'delete') else None,
+        step=kw.get('by') if op == 'move' else None,
+    )
+    return lid
 
 
 def editable(project):

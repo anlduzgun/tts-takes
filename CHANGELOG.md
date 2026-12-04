@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Every take now has its own readable `.json` next to its `.wav` (`audio/<line>/<take>.json`) instead of one big
+  `takes.json`. A project from before is split the first time it is opened; the old file is kept in
+  `.tts-takes/old/`.
+- `log.jsonl` in the takes folder records every change, one line each and never rewritten: takes made, kept aside or
+  renamed, picks (with the take picked before), notes, hidden takes, notebook messages, script edits and exports,
+  with who did it and when.
+- The studio forgets a project that was taken off the list or whose folder is gone, instead of failing on it.
 - **One studio for every project.** `tts-takes listen` outside a project opens a home page of all projects: lines
   picked, lines whose text changed or without takes, notes waiting for Claude, the latest notebook message, takes
   being made. A project's page is now at `/p/<id>/`, with a link back. `listen` in a project while the studio runs

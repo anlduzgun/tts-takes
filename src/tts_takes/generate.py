@@ -285,7 +285,7 @@ def keep_outdated(project, line_ids=None, take_names=None, log=print):
             rec = project.store.take(l['id'], tname)
             if rec and rec.get('text') != l['spoken'] and os.path.exists(project.file(rec['file'])):
                 new = free_name(project, l['id'], tname)
-                project.store.rename_take(l['id'], tname, new)
+                project.store.rename_take(l['id'], tname, new, why="the line's text changed")
                 log(f'{l["id"]}: kept the take of the old text as {new}')
                 kept.append((l['id'], new))
     return kept

@@ -110,3 +110,15 @@ def test_outdated():
     assert outdated(line, {'source_text': 'Old.'})  # a take of the config made before line_text was recorded
     assert not outdated(line, {'source_text': 'Old.', 'parent': 'k'})  # a variant: its own text, cannot tell
     assert outdated(line, {'text': 'Old.'}) and not outdated(line, {'text': 'New text.'})
+
+
+def test_script_changes_are_logged(project):
+    change(project(), 'edit', line='sun', text='The Sun is hot.')
+    change(project(), 'add', after='sun', text='Very hot.')
+    change(project(), 'delete', line='sun-2')
+    events = [(e['what'], e['op'], e['line'], e.get('text'), e.get('before')) for e in project().store.history()]
+    assert events == [
+        ('script', 'edit', 'sun', 'The Sun is hot.', 'The Sun is warm.'),
+        ('script', 'add', 'sun-2', 'Very hot.', None),
+        ('script', 'delete', 'sun-2', None, 'Very hot.'),
+    ]

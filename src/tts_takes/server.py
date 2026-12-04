@@ -126,11 +126,14 @@ class App:
         return listed + [c for c in self.extra if c not in listed]
 
     def state(self, project_id):
+        """The project with this id, while it is on the list and its config is there (the list can change from the
+        terminal or by hand while the studio runs)."""
+        config = next((c for c in self.configs() if projects.pid(c) == project_id), None)
         with self.lock:
+            if not config or not os.path.exists(config):
+                self.states.pop(project_id, None)
+                return None
             if project_id not in self.states:
-                config = next((c for c in self.configs() if projects.pid(c) == project_id), None)
-                if not config:
-                    return None
                 self.states[project_id] = State(config)
             return self.states[project_id]
 
@@ -165,7 +168,7 @@ def handler(app):
                 return None, path
             st = app.state(m.group(1))
             if st is None:
-                raise LookupError('this project is not on the list any more')
+                raise LookupError('this project is not on the list any more, or its folder is gone')
             return st, m.group(2) or ''
 
         def send(self, code, body, ctype='application/json'):

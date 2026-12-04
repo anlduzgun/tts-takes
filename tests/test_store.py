@@ -1,5 +1,6 @@
 """The store (store.py): the one place a project's state is read and written."""
 
+import json
 import os
 import pathlib
 import re
@@ -69,3 +70,53 @@ def test_nothing_else_touches_the_state_files():
     pkg = pathlib.Path(SRC) / 'tts_takes'
     offenders = [p.name for p in pkg.rglob('*.py') if p.name != 'store.py' and names.search(p.read_text(encoding='utf-8'))]
     assert offenders == []
+
+
+def test_a_json_next_to_every_take_and_a_log(project):
+    s = project.store
+    s.add_takes([('a', 'k', {'engine': 'kokoro', 'seed': 7, 'outline': [0.1, 0.25, 0.0], 'by': 'config'})])
+    info = pathlib.Path(project.file('audio', 'a', 'k.json'))
+    text = info.read_text()
+    assert '"outline": [0.1, 0.25, 0.0]' in text and '"engine": "kokoro"' in text  # readable: one key per line
+    assert 'file' not in json.loads(text) and s.take('a', 'k')['file'] == 'audio/a/k.wav'
+    s.pick('a', 'k')
+    s.pick('a', 'k')  # no change, no event
+    s.note('a', 'k', 'warm')
+    s.message('you', 'Line a?', line='a')
+    s.pick('a', None)
+    events = [(e['who'], e['what'], e.get('take')) for e in s.history()]
+    assert events == [
+        ('config', 'take', 'k'),
+        ('you', 'pick', 'k'),
+        ('you', 'note', 'k'),
+        ('you', 'message', None),
+        ('you', 'unpick', None),
+    ]
+    assert s.history('b') == [] and s.history()[-1]['before'] == 'k'
+    with open(project.file('log.jsonl'), 'a') as f:
+        f.write('{"cut short')  # a crash mid-line does not spoil the rest
+    assert len(s.history()) == 5
+
+
+def test_rename_moves_the_take_and_its_json(project):
+    s = project.store
+    os.makedirs(project.file('audio', 'a'))
+    open(project.file('audio', 'a', 'k.wav'), 'wb').close()
+    s.add_takes([('a', 'k', {'by': 'config'}), ('a', 'k~2', {'by': 'you', 'parent': 'k'})])
+    s.rename_take('a', 'k', 'k~3', why='text changed')
+    assert sorted(s.takes_of('a')) == ['k~2', 'k~3'] and s.take('a', 'k~3')['was'] == 'k'
+    assert s.take('a', 'k~2')['parent'] == 'k~3'
+    assert os.path.exists(project.file('audio', 'a', 'k~3.wav')) and not os.path.exists(project.file('audio', 'a', 'k.json'))
+    assert s.history()[-1] == {**s.history()[-1], 'what': 'rename', 'take': 'k~3', 'was': 'k', 'why': 'text changed'}
+
+
+def test_takes_json_from_before_is_split_once(project):
+    os.makedirs(project.out)
+    old = {'a': {'k': {'file': 'audio/a/k.wav', 'engine': 'kokoro', 'dur': 1.2}}, 'b': {'k~2': {'file': 'x', 'parent': 'k'}}}
+    with open(project.file('takes.json'), 'w') as f:
+        json.dump(old, f)
+    s = project.store
+    assert s.take('b', 'k~2')['parent'] == 'k' and s.takes()['a']['k']['dur'] == 1.2
+    assert not os.path.exists(project.file('takes.json'))
+    assert json.load(open(project.file('.tts-takes', 'old', 'takes.json'))) == old  # kept, not deleted
+    assert [e['what'] for e in s.history()] == ['convert'] and s.history()[0]['count'] == 2

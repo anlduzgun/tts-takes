@@ -108,7 +108,6 @@ def short(path):
 def summary(config):
     """What the home page shows about a project: how far it is and what waits for whom."""
     from .project import Project, outdated
-    from .store import FILES
 
     s = {'id': pid(config), 'config': config, 'folder': short(os.path.dirname(config)), 'title': None}
     if not os.path.exists(config):
@@ -120,7 +119,7 @@ def summary(config):
     st = p.store
     files, picks = st.takes(), st.picks()
     msgs = st.messages()
-    mtimes = [os.path.getmtime(f) for f in (p.config_path, p.script_path, *(p.file(n) for n in FILES)) if os.path.exists(f)]
+    mtimes = [os.path.getmtime(f) for f in st.watched() if os.path.exists(f)]
     last = msgs[-1] if msgs else None
     busy = p.load('.busy.json', None)
     return {

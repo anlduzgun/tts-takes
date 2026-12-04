@@ -77,6 +77,13 @@ tts-takes export          # → takes/export/open.wav, 02.wav, … and manifest.
 
 Picks and notes are saved as you go (`takes/picks.json`, `takes/notes.json`), so you can stop and come back.
 
+Every take has a readable `.json` next to its `.wav` (`takes/audio/<line>/<take>.json`): engine, settings, seed, the
+text it read, who made it and from which take, its measurements. Everything that happens is added to
+`takes/log.jsonl`, one line per event: who picked what and what was picked before, notes, notebook messages, script
+edits, takes made or kept aside, exports. Nothing in it is ever changed or removed. (A project made before this kept
+every take in one `takes.json`; the first time it is opened it is split into the files next to the takes, and the old
+file is kept as `takes/.tts-takes/old/takes.json`.)
+
 ### All your projects in one studio
 
 One studio serves every project. Its home page, http://localhost:8765/ (`tts-takes listen` outside a project folder),
