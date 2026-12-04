@@ -10,13 +10,16 @@ The state lives in the project's `out` folder:
     audio/<line>/<take>.json   what it was made with and its measurements, next to it (engine, settings, seed, text,
                                created, dur, lufs, ...); written by tts-takes only
     log.jsonl                  every change, one JSON object per line, only ever added to: who did what, when
-    picks.json                 {line: take}
-    notes.json                 {"line/take": text}
-    hidden.json                {line: [take, ...]}
     messages.json              [{id, from, text, line, variant, takes, answers, time, done}]
 
-Projects made before this kept every take in one file, takes.json; it is split into the files next to the takes the
-first time the project is opened, and kept as .tts-takes/old/takes.json.
+and next to the script, one note per line (linenotes.py), which you can read and change too:
+
+    lines/<line>.md            pick, status and hidden takes in the front matter, your notes under ## Notes, and the
+                               takes and their history in a part tts-takes writes
+
+Projects made before this kept every take in one takes.json and the picks, notes and hidden takes in picks.json,
+notes.json and hidden.json. They are turned into the files above the first time the project is opened; the old files
+are kept in .tts-takes/old/.
 
 Writes happen under the project's lock, so the page, Claude and the terminal never overwrite each other.
 """
@@ -27,7 +30,10 @@ import os
 import re
 import time
 
-FILES = ('picks.json', 'notes.json', 'messages.json', 'hidden.json')
+from .linenotes import LineNote, new_note
+
+FILES = ('messages.json',)
+LEGACY_STATE = ('picks.json', 'notes.json', 'hidden.json')
 LOG = 'log.jsonl'
 LEGACY_TAKES = 'takes.json'
 NUMBERS = re.compile(r'\[\s*(-?[\d.]+(?:e-?\d+)?(?:,\s*-?[\d.]+(?:e-?\d+)?)*)\s*\]')
@@ -67,10 +73,56 @@ class Store:
         return rec
 
     def _convert(self):
-        """Split a takes.json from before into a .json next to every take (once; the old file is kept aside)."""
+        """Turn the files of an older project into today's (once; the old files are kept in .tts-takes/old/)."""
         if self._converted:
             return
         self._converted = True
+        self._convert_takes()
+        self._convert_state()
+
+    def _keep_old(self, name):
+        os.makedirs(self.p.file('.tts-takes', 'old'), exist_ok=True)
+        os.replace(self.p.file(name), self.p.file('.tts-takes', 'old', name))
+
+    def _convert_state(self):
+        """picks.json, notes.json and hidden.json into line notes; and a note for every line when there are none."""
+        legacy = [n for n in LEGACY_STATE if os.path.exists(self.p.file(n))]
+        if not legacy and os.path.isdir(self.p.lines_dir):
+            return
+        with self.p.locked():
+            legacy = [n for n in LEGACY_STATE if os.path.exists(self.p.file(n))]
+            if not legacy and os.path.isdir(self.p.lines_dir):
+                return
+            picks, notes, hidden = (self.p.load(n, {}) for n in LEGACY_STATE)
+            by_line = {}
+            for key, text in notes.items():
+                line, _, take = key.partition('/')
+                by_line.setdefault(line, {})[take] = text
+            ids = [l['id'] for l in self.p.lines]
+            ids += [i for i in sorted({*picks, *by_line, *hidden}) if i not in ids]
+
+            def fill(line):
+                def fn(n):
+                    if picks.get(line) and not n.get('pick'):
+                        n.set('pick', picks[line])
+                        n.set('status', 'picked')
+                        self.log('tts-takes', 'pick', line=line, take=picks[line], how='from picks.json')
+                    if hidden.get(line):
+                        n.set('hidden', sorted(set(n.get('hidden') or []) | set(hidden[line])))
+                    for take, text in by_line.get(line, {}).items():
+                        if take not in n.notes():
+                            n.set_note(take, text)
+
+                return fn
+
+            for line in ids:
+                self._edit(line, fill(line))
+            for n in legacy:
+                self._keep_old(n)
+        if legacy:
+            self.log('tts-takes', 'convert', count=len(ids), why=f'{", ".join(legacy)} turned into notes in lines/')
+
+    def _convert_takes(self):
         old = self.p.file(LEGACY_TAKES)
         if not os.path.exists(old):
             return
@@ -84,8 +136,7 @@ class Store:
                     if not os.path.exists(path):
                         _write(path, {k: v for k, v in rec.items() if k != 'file'})
                         n += 1
-            os.makedirs(self.p.file('.tts-takes', 'old'), exist_ok=True)
-            os.replace(old, self.p.file('.tts-takes', 'old', LEGACY_TAKES))
+            self._keep_old(LEGACY_TAKES)
         self.log('tts-takes', 'convert', count=n, why='takes.json split into a .json next to every take')
 
     def takes(self):
@@ -119,16 +170,122 @@ class Store:
         except (OSError, ValueError):
             return None
 
+    # --- line notes: pick, status, hidden takes and notes --------------------------------------------------------
+    def _note_path(self, line):
+        return os.path.join(self.p.lines_dir, line + '.md')
+
+    def _notes(self):
+        """{line: LineNote} for every note in lines/."""
+        self._convert()
+        out = {}
+        for path in sorted(glob.glob(os.path.join(glob.escape(self.p.lines_dir), '*.md'))):
+            try:
+                with open(path, encoding='utf-8') as f:
+                    out[os.path.basename(path)[:-3]] = LineNote(f.read())
+            except OSError:
+                continue
+        return out
+
     def picks(self):
-        return self.p.load('picks.json', {})
+        notes = self._notes()
+        out = {line: str(n.get('pick')) for line, n in notes.items() if n.get('pick')}
+        self._notice_hand_picks(out)
+        return out
+
+    def _notice_hand_picks(self, picks):
+        """A pick changed in the note itself (in Obsidian, say) goes into the log too, and the note's table follows."""
+        last = {}
+        for e in self.history():
+            if e.get('what') in ('pick', 'unpick') and e.get('line'):
+                last[e['line']] = e.get('take') if e['what'] == 'pick' else None
+        changed = [line for line in sorted({*picks, *last}) if picks.get(line) != last.get(line)]
+        for line in changed:
+            p = picks.get(line)
+            self.log('you', 'pick' if p else 'unpick', line=line, take=p, before=last.get(line), how='in the note')
+        if changed:
+            self.refresh(changed)
 
     def notes(self):
         """{"line/take": text}"""
-        return self.p.load('notes.json', {})
+        return {f'{line}/{take}': text for line, n in self._notes().items() for take, text in n.notes().items()}
 
     def hidden(self):
         """{line: [take, ...]}"""
-        return self.p.load('hidden.json', {})
+        out = {}
+        for line, n in self._notes().items():
+            h = n.get('hidden')
+            h = [h] if isinstance(h, str) else h
+            if h:
+                out[line] = sorted(str(x) for x in h)
+        return out
+
+    def _edit(self, line, fn=None):
+        """Change a line's note under the lock: read it again, apply fn, write tts-takes' own parts anew."""
+        with self.p.locked():
+            path = self._note_path(line)
+            try:
+                with open(path, encoding='utf-8') as f:
+                    old = f.read()
+            except FileNotFoundError:
+                old = None
+            n = LineNote(old) if old is not None else new_note(line)
+            result = fn(n) if fn else None
+            self._render(line, n)
+            text = n.text()
+            if text != old:
+                os.makedirs(self.p.lines_dir, exist_ok=True)
+                tmp = path + '.tmp'
+                with open(tmp, 'w', encoding='utf-8') as f:
+                    f.write(text)
+                os.replace(tmp, path)
+            return result
+
+    def refresh(self, lines=None):
+        """Write tts-takes' parts of these lines' notes again (every line of the script without `lines`)."""
+        for line in lines if lines is not None else [l['id'] for l in self.p.lines]:
+            self._edit(line)
+
+    def _render(self, line, n):
+        from .project import outdated
+
+        l = next((x for x in self.p.lines if x['id'] == line), None)
+        if l:
+            n.set('max', l['max'])
+            quote = '> ' + re.sub(r'\[\[(.+?)\]\]', r'**\1**', l['text'])
+        else:
+            quote = '> *This line is not in the script any more.*'
+        n.set_block('text', quote, top=True)
+        takes = self.takes_of(line)
+        order = [t for t in self.p.takes if t in takes]
+        order += sorted((t for t in takes if t not in order), key=lambda t: (takes[t].get('created') or '', t))
+        pick, hidden = n.get('pick'), n.get('hidden') or []
+        rows = []
+        for t in order:
+            r = takes[t]
+            made = ' · '.join(
+                x
+                for x in (
+                    r.get('engine'),
+                    (r.get('settings') or {}).get('voice') or None,
+                    f'seed {r["seed"]}' if r.get('seed') is not None and r.get('engine') != 'kokoro' else None,
+                )
+                if x
+            )
+            flags = ', '.join(x for x in ('old text' if l and outdated(l, r) else '', 'hidden' if t in hidden else '') if x)
+            wav = os.path.relpath(self.p.file(r['file']), self.p.root)
+            listen = f'![[{wav}]]' if not wav.startswith('..') else f'`{wav}`'
+            dur = f'{r["dur"]:.2f} s' if isinstance(r.get('dur'), (int, float)) else ''
+            name = f'**{t}**' if t == pick else t
+            cells = ['✓' if t == pick else '', name, made, dur, r.get('lufs', ''), r.get('by', ''), flags, listen]
+            rows.append('| ' + ' | '.join(str(c) for c in cells) + ' |')
+        table = (
+            ['| | take | made with | length | LUFS | by | | |', '|---|---|---|---|---|---|---|---|', *rows]
+            if rows
+            else ['No takes yet.']
+        )
+        events = [e for e in self.history(line) if e.get('what') != 'convert'][-30:]
+        hist = [f'- {e["time"][:16].replace("T", " ")} · {_event(e)}' for e in events] or ['- nothing yet']
+        n.set_block('takes', '\n'.join(['## Takes', *table, '', '## History', *hist]))
 
     def messages(self, open_only=False):
         msgs = self.p.load('messages.json', [])
@@ -136,7 +293,8 @@ class Store:
 
     def watched(self):
         """The files whose change means the state changed (every change through the store adds to the log)."""
-        return [self.p.config_path, self.p.script_path, self.p.file(LOG), *(self.p.file(n) for n in FILES)]
+        notes = sorted(glob.glob(os.path.join(glob.escape(self.p.lines_dir), '*.md')))
+        return [self.p.config_path, self.p.script_path, self.p.file(LOG), *(self.p.file(n) for n in FILES), *notes]
 
     def version(self):
         """Changes whenever the script, the config or any state changes (the page polls this)."""
@@ -181,6 +339,7 @@ class Store:
             rec = {'by': who, **{k: v for k, v in rec.items() if k != 'file'}}
             _write(self._info(line, name), rec)
             self.log(rec['by'], 'take', line=line, take=name, parent=rec.get('parent'), why=rec.get('origin') or None)
+        self.refresh(sorted({line for line, _, _ in records}))
 
     def add_measurements(self, found):
         """Add measurements to existing takes: {(line, take): {measure: value}}."""
@@ -191,6 +350,7 @@ class Store:
                     rec = _read(path)
                     rec.update(m)
                     _write(path, rec)
+        self.refresh(sorted({line for line, _ in found}))
 
     def rename_take(self, line, old, new, who='config', why=None):
         """Give a take another name, with its file, pick, note and hidden state; takes made from it follow."""
@@ -222,54 +382,48 @@ class Store:
         if old in self.hidden().get(line, []):
             self.hide(line, old, False, who)
             self.hide(line, new, True, who)
+        self.refresh([line])
 
     def pick(self, line, name, who='you'):
         """Pick a take for a line, or unpick with name=None."""
 
-        def apply(picks):
-            before = picks.get(line)
-            if name:
-                picks[line] = name
-            else:
-                picks.pop(line, None)
-            return before
-
-        before = self.p.update('picks.json', {}, apply)
-        if before != name:
+        def fn(n):
+            before = n.get('pick') or None
+            if before == (name or None):
+                return
             self.log(who, 'pick' if name else 'unpick', line=line, take=name, before=before)
+            n.set('pick', name or None)
+            if n.get('status') != 'locked':
+                n.set('status', 'picked' if name else ('proposed' if n.get('proposed') else 'draft'))
+
+        self._edit(line, fn)
 
     def note(self, line, name, text, who='you'):
         """Set a take's note; an empty text removes it."""
-        key, text = f'{line}/{name}', (text or '').strip()
+        text = ' '.join((text or '').split())
 
-        def apply(notes):
-            before = notes.get(key)
-            if text:
-                notes[key] = text
-            else:
-                notes.pop(key, None)
-            return before
-
-        if self.p.update('notes.json', {}, apply) != (text or None):
+        def fn(n):
+            if n.notes().get(name, '') == text:
+                return
             self.log(who, 'note', line=line, take=name, text=text)
+            n.set_note(name, text)
+
+        self._edit(line, fn)
 
     def hide(self, line, name, hidden=True, who='you'):
         """Put a take out of the way (it is kept), or bring it back. A picked take cannot be hidden."""
-        if hidden and self.picks().get(line) == name:
-            raise SystemExit('this take is picked; pick another one before hiding it')
 
-        def apply(h):
-            s = set(h.get(line, []))
-            was = name in s
-            (s.add if hidden else s.discard)(name)
-            if s:
-                h[line] = sorted(s)
-            else:
-                h.pop(line, None)
-            return was
-
-        if self.p.update('hidden.json', {}, apply) != hidden:
+        def fn(n):
+            h = n.get('hidden') or []
+            h = [h] if isinstance(h, str) else [str(x) for x in h]
+            if hidden and n.get('pick') == name:
+                raise SystemExit('this take is picked; pick another one before hiding it')
+            if (name in h) == hidden:
+                return
             self.log(who, 'hide' if hidden else 'show', line=line, take=name)
+            n.set('hidden', sorted(set(h) | {name}) if hidden else [x for x in h if x != name])
+
+        self._edit(line, fn)
 
     def message(self, sender, text, line=None, variant=None, answers=None, takes=None):
         """Add a message between the person listening and an assistant. Returns its id. A message from "you" stays
@@ -309,6 +463,8 @@ class Store:
             takes=list(takes or []) or None,
             answers=sorted(answers) if answers else None,
         )
+        if line:
+            self.refresh([line])
         return mid
 
     def set_done(self, ids, done=True, who='you'):
@@ -319,3 +475,39 @@ class Store:
 
         self.p.update('messages.json', [], apply)
         self.log(who, 'done' if done else 'reopen', ids=sorted(ids))
+
+
+def _event(e):
+    """One event of the log as a line of a note's history."""
+    who = e.get('who', '?')
+    t, what = e.get('take'), e.get('what')
+    q = lambda x: '"' + str(x)[:120] + '"'  # noqa: E731
+    if what == 'take':
+        return (
+            f'{who} made {t}'
+            + (f' from {e["parent"]}' if e.get('parent') else '')
+            + (f' ({q(e["why"])})' if e.get('why') else '')
+        )
+    if what == 'rename':
+        return f'{e.get("was")} kept as {t}' + (f': {e["why"]}' if e.get('why') else '')
+    if what == 'pick':
+        how = f', {e["how"]}' if e.get('how') else ''
+        return f'{who} picked {t} (before: {e.get("before") or "none"}{how})'
+    if what == 'unpick':
+        return f'{who} cleared the pick (was {e.get("before")})'
+    if what == 'note':
+        return f'{who} noted on {t}: {q(e["text"])}' if e.get('text') else f'{who} removed the note on {t}'
+    if what in ('hide', 'show'):
+        return f'{who} {"hid" if what == "hide" else "brought back"} {t}'
+    if what == 'message':
+        return f'{who} wrote in the notebook: {q(e.get("text", ""))}'
+    if what == 'script':
+        op = e.get('op')
+        if op == 'edit':
+            return f'{who} changed the text: {q(e.get("before"))} → {q(e.get("text"))}'
+        if op == 'add':
+            return f'{who} added the line: {q(e.get("text"))}'
+        if op == 'delete':
+            return f'{who} deleted the line from the script'
+        return f'{who} moved the line {"down" if (e.get("step") or 1) > 0 else "up"}'
+    return f'{who} {what}' + (f' {t}' if t else '')

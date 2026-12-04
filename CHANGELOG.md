@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A note per line**, `lines/<id>.md` next to the script: pick, status and hidden takes in the front matter, notes
+  as `- take: text` under `## Notes`, and a part tts-takes writes with the line's text, its takes (with `![[...]]` to
+  play them in Obsidian) and their history. Picks, notes and hidden takes are kept there now instead of
+  `picks.json`, `notes.json` and `hidden.json` (turned into notes the first time a project is opened; the old files
+  are kept). Change `pick` in a note and the page follows; the change is logged. tts-takes only touches its own keys
+  and marked parts, so whatever you add to a note stays.
 - Every take now has its own readable `.json` next to its `.wav` (`audio/<line>/<take>.json`) instead of one big
   `takes.json`. A project from before is split the first time it is opened; the old file is kept in
   `.tts-takes/old/`.

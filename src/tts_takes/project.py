@@ -16,6 +16,7 @@ import json
 import os
 import re
 import sys
+import threading
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -23,6 +24,8 @@ else:  # pragma: no cover
     import tomli as tomllib
 
 from .specs import find
+
+_held = threading.local()  # project locks this thread holds
 
 ID = re.compile(r'^\[(?!\[)([A-Za-z0-9_.-]+)\]\s+')
 MAX = re.compile(r'\s*\|\s*max\s+([\d.]+)\s*s?\s*$', re.I)
@@ -79,6 +82,7 @@ class Project:
         c = self.cfg
         self.script_path = self.path(c.get('script', 'script.txt'))
         self.out = self.path(c.get('out', 'takes'))
+        self.lines_dir = self.path(c.get('lines', 'lines'))  # a note per line: pick, state, notes (linenotes.py)
         self.target_lufs = float(c.get('target_lufs', -18.0))
         self.pronounce = c.get('pronounce', {})
         self.engine_opts = c.get('engines', {})
@@ -134,13 +138,27 @@ class Project:
 
     @contextlib.contextmanager
     def locked(self):
-        """The project's lock: one change at a time, from the page, Claude or the terminal."""
+        """The project's lock: one change at a time, from the page, Claude or the terminal. Taking it again inside
+        it (in the same thread) is fine."""
         import fcntl
 
+        held = _held.__dict__.setdefault('paths', {})
+        key = self.file('.lock')
+        if held.get(key):
+            held[key] += 1
+            try:
+                yield
+            finally:
+                held[key] -= 1
+            return
         os.makedirs(self.out, exist_ok=True)
-        with open(self.file('.lock'), 'w') as lock:
+        with open(key, 'w') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            yield
+            held[key] = 1
+            try:
+                yield
+            finally:
+                held[key] = 0
 
     def update(self, name, default, fn):
         """Read, change and write one state file under a lock, so the page and Claude never overwrite each other."""

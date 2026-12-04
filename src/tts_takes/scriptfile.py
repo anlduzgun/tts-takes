@@ -210,6 +210,10 @@ def change(project, op, **kw):
         before=before.get(lid) if op in ('edit', 'delete') else None,
         step=kw.get('by') if op == 'move' else None,
     )
+    if op != 'move':  # the line's note shows its text (or that it left the script)
+        from .project import Project
+
+        Project(project.config_path).store.refresh([lid])
     return lid
 
 

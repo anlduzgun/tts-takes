@@ -75,14 +75,43 @@ shows all keys. Then:
 tts-takes export          # → takes/export/open.wav, 02.wav, … and manifest.json  (or press "Export picks")
 ```
 
-Picks and notes are saved as you go (`takes/picks.json`, `takes/notes.json`), so you can stop and come back.
+Picks, notes and hidden takes are saved as you go, so you can stop and come back.
+
+### A note per line, `lines/<id>.md`
+
+Every line of the script has a note next to it, written in Markdown so it reads well in any editor and in Obsidian:
+
+```markdown
+---
+line: "03"
+status: picked
+pick: cb-onyx-s107
+hidden: [cb-default]
+max: 4.5
+tags: [tts-takes]
+---
+
+> Some are so far away that their light left them before you were **born**.
+
+## Notes
+- cb-onyx-s7: "born" is swallowed
+
+## Takes        (a table: every take, what it was made with, its length and loudness, ![[audio]] to play it)
+## History      (who made, picked, noted or changed what, and when)
+```
+
+The page and Claude read and write these notes. You can too: change `pick` (or `hidden`, or `status`) and the page
+follows within seconds, and the change goes into the history; write a note as `- take: text` under `## Notes`. Add
+anything else you like, anywhere. tts-takes only changes its own keys in the front matter and the parts between its
+`<!-- tts-takes:... -->` marks. A status you set yourself (say `locked`) is kept.
 
 Every take has a readable `.json` next to its `.wav` (`takes/audio/<line>/<take>.json`): engine, settings, seed, the
 text it read, who made it and from which take, its measurements. Everything that happens is added to
 `takes/log.jsonl`, one line per event: who picked what and what was picked before, notes, notebook messages, script
 edits, takes made or kept aside, exports. Nothing in it is ever changed or removed. (A project made before this kept
-every take in one `takes.json`; the first time it is opened it is split into the files next to the takes, and the old
-file is kept as `takes/.tts-takes/old/takes.json`.)
+every take in one `takes.json`, and picks, notes and hidden takes in `picks.json`, `notes.json` and `hidden.json`;
+the first time it is opened they are turned into the files above, and the old ones are kept in
+`takes/.tts-takes/old/`.)
 
 ### All your projects in one studio
 
@@ -155,7 +184,8 @@ seeds = [7, 107]           # one take per seed
 | `chatterbox` | `ref`, `exaggeration`, `cfg`, `temperature`, `deepen`, seeds | 500 M parameters, English. More natural rhythm. Speaks in its built-in voice or in the voice of `ref`, a ~10 s clip. Uses CUDA or Apple `mps` when available. |
 
 Other settings: `title`, `script`, `out` (folder for everything generated), `target_lufs` (default −18),
-`edit_script` (default true; false when the script is written by something else), and
+`edit_script` (default true; false when the script is written by something else), `lines` (folder for the line
+notes, default `lines`), and
 `[pronounce]`, plain replacements applied before speaking (`"300,000" = "three hundred thousand"`). Write numbers
 out like that: engines guess at figures.
 
