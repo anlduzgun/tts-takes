@@ -93,7 +93,21 @@ Plain text, one line of narration per line of the file:
   can be told where to put stress; a short sentence with the key word last is what works.)
 - `| max 4.5` is the longest the line may run, in seconds, e.g. the gap before the next cut. Longer takes are flagged.
 
-If you change a line's text, the next `generate` makes it again; old takes of it are marked *old text* on the page.
+### Editing the script on the page
+
+**Edit** (or `e`) on a line changes its text and its `max`; **+ Line** adds a line after it, and the editor can move a
+line up or down or delete it. The page writes `script.txt` itself: comments and the other lines stay as you wrote
+them. Before a line is added, moved or deleted, unnamed lines get their number written out (`[03] …`), so every take
+stays with its line.
+
+No take is lost. When a line's text changes, its takes are marked *old text*, and **New takes for this text** (`g`, or
+`tts-takes generate` in the terminal) makes the config's takes again: the takes of the old text are kept as
+`take~2`, `take~3`, … with their pick and note. A deleted line's takes stay in the takes folder and come back if a
+line with the same id is added again. `tts-takes status` lists lines whose text changed, and `export` warns when a
+picked take is of an older text.
+
+If `script.txt` is made from another file (a film's script, say), put `edit_script = false` in the config: the page
+then shows the script as read-only and says so.
 
 ## The config
 
@@ -122,7 +136,8 @@ seeds = [7, 107]           # one take per seed
 | `kokoro` | `voice`, `speed`, `sentence_pause`, `clause_pause`, `lang` | 82 M parameters, fast even on a CPU, 54 voices in nine languages (the first letter of a voice is its language: `a` American, `b` British English, …). Voices can be blended: `voice = "am_onyx:0.7+am_adam:0.3"`. No seed: the same settings give the same reading every time, so there is no *Again*; vary the settings instead. Gives the timing of every sound, so it supports `emphasis` (below) and can read phonemes. |
 | `chatterbox` | `ref`, `exaggeration`, `cfg`, `temperature`, `deepen`, seeds | 500 M parameters, English. More natural rhythm. Speaks in its built-in voice or in the voice of `ref`, a ~10 s clip. Uses CUDA or Apple `mps` when available. |
 
-Other settings: `title`, `script`, `out` (folder for everything generated), `target_lufs` (default −18), and
+Other settings: `title`, `script`, `out` (folder for everything generated), `target_lufs` (default −18),
+`edit_script` (default true; false when the script is written by something else), and
 `[pronounce]`, plain replacements applied before speaking (`"300,000" = "three hundred thousand"`). Write numbers
 out like that: engines guess at figures.
 
@@ -205,8 +220,8 @@ does the same as `connect-claude`.
 `dur` is in seconds. `gain` is the linear factor that brings the line to `target_lufs` (integrated loudness, ITU-R
 BS.1770) without its peak going above −1 dBFS; multiply by it when you play the file. With `--apply-gain` the files are
 written already levelled and `gain` is 1. `text` is the line as written in the script, `[[marks]]` included. A take
-made from changed text also has `spoken_text`, and `phonemes` and `emphasis` when it used them. A take's `note` is
-included when you wrote one.
+made from changed text also has `spoken_text`, and `phonemes` and `emphasis` when it used them. A picked take of an
+older text of the line has `old_text`, that text. A take's `note` is included when you wrote one.
 
 ## Adding an engine
 

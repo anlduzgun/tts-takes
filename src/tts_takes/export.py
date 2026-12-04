@@ -9,13 +9,14 @@ import soundfile as sf
 
 from . import __version__ as VERSION
 from .audio import gain_for
+from .project import outdated
 
 
 def export(project, dest=None, apply_gain=False, log=print):
     dest = dest or project.file('export')
     state, picks, notes = project.store.takes(), project.store.picks(), project.store.notes()
     os.makedirs(dest, exist_ok=True)
-    manifest, missing = {}, []
+    manifest, missing, old = {}, [], []
     for l in project.lines:
         v = picks.get(l['id'])
         info = state.get(l['id'], {}).get(v) if v else None
@@ -51,6 +52,9 @@ def export(project, dest=None, apply_gain=False, log=print):
                 entry[k] = info[k]
         if info.get('source_text') and info['source_text'] != l['text']:
             entry['spoken_text'] = info['source_text']
+        if outdated(l, info):
+            old.append(l['id'])
+            entry['old_text'] = info.get('line_text') or info.get('source_text') or info.get('text')
         if l.get('max'):
             entry['max'] = l['max']
         if notes.get(f'{l["id"]}/{v}'):
@@ -71,4 +75,6 @@ def export(project, dest=None, apply_gain=False, log=print):
     log(f'exported {len(manifest)} of {len(project.lines)} lines to {dest}')
     if missing:
         log('no pick yet for: ' + ' '.join(missing))
-    return {'dest': dest, 'count': len(manifest), 'missing': missing}
+    if old:
+        log('picked take is of an older text of the line: ' + ' '.join(old))
+    return {'dest': dest, 'count': len(manifest), 'missing': missing, 'old_text': old}

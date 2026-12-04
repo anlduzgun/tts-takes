@@ -154,6 +154,7 @@ def _job(
             'seed': int(seed),
             'text': say,
             'source_text': src,
+            'line_text': line['text'],  # the script's text when it was made: a take of an older text is marked
             'phonemes': phonemes or None,
             'emphasis': emphasis or {},
             'by': by,
@@ -263,7 +264,35 @@ def _run(project, refs, per, log, by='config'):
                 record(project, jobs)
 
 
+def free_name(project, line_id, take):
+    """The next unused TAKE~k of a line."""
+    state, k = project.store.takes_of(line_id), 2
+    while f'{take}~{k}' in state or os.path.exists(project.file('audio', line_id, f'{take}~{k}.wav')):
+        k += 1
+    return f'{take}~{k}'
+
+
+def keep_outdated(project, line_ids=None, take_names=None, log=print):
+    """A take of the config follows the script. When a line's text changed, the take of the old text is kept under
+    the next free name (TAKE~k, with its pick, note and hidden state) before the take is made again."""
+    kept = []
+    for l in project.lines:
+        if line_ids and l['id'] not in line_ids:
+            continue
+        for tname in project.takes:
+            if take_names and tname not in take_names:
+                continue
+            rec = project.store.take(l['id'], tname)
+            if rec and rec.get('text') != l['spoken'] and os.path.exists(project.file(rec['file'])):
+                new = free_name(project, l['id'], tname)
+                project.store.rename_take(l['id'], tname, new)
+                log(f'{l["id"]}: kept the take of the old text as {new}')
+                kept.append((l['id'], new))
+    return kept
+
+
 def generate(project, line_ids=None, take_names=None, force=False, log=print):
+    keep_outdated(project, line_ids, take_names, log)
     refs, per = plan(project, line_ids, take_names, force)
     total = sum(len(v) for v in per.values())
     if not total:
@@ -355,12 +384,8 @@ def make_variant(
     )
     if unchanged and spec.deterministic:
         raise SystemExit(f'{eng} reads a line the same way every time; change a setting, the text or the emphasis')
-    state = project.store.takes_of(line_id)
     take = info['take']
-    k = 2
-    while f'{take}~{k}' in state or os.path.exists(project.file('audio', line_id, f'{take}~{k}.wav')):
-        k += 1
-    v = f'{take}~{k}'
+    v = free_name(project, line_id, take)
     job, ref_job = _job(
         project, line, v, take, eng, new, seed, text=src, phonemes=ph, emphasis=emph, by=by, note=note, parent=base
     )

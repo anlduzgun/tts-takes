@@ -10,8 +10,9 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
+from . import scriptfile
 from .export import export
-from .generate import ensure_measured, list_voices, make_variant, phonemize
+from .generate import ensure_measured, generate, list_voices, make_variant, phonemize
 from .project import Project
 from .specs import find, known
 
@@ -70,6 +71,8 @@ class State:
             'title': p.cfg.get('title') or os.path.basename(p.root),
             'target_lufs': p.target_lufs,
             'version': p.version(),
+            'editable': scriptfile.editable(p),
+            'script': os.path.relpath(p.script_path, p.root),
             'lines': p.lines,
             'takes': p.takes,
             'engines': engines_info(p),
@@ -83,15 +86,21 @@ class State:
         }
 
     def start(self, line, base, **kw):
+        """A new take of one line from `base`, made in the background."""
+        return self._run(line, base, lambda log: make_variant(self.project(), line, base, by='page', log=log, **kw))
+
+    def start_line(self, line):
+        """Every take of the config for one line (after its text changed, or for a new line), in the background."""
+        return self._run(line, None, lambda log: generate(self.project(), [line], log=log))
+
+    def _run(self, line, base, fn):
         job = {'id': len(self.jobs) + 1, 'line': line, 'base': base, 'status': 'queued', 'message': '', 'result': None}
         self.jobs.append(job)
 
         def work():
             job['status'] = 'running'
             try:
-                job['result'] = make_variant(
-                    self.project(), line, base, by='page', log=lambda m: job.__setitem__('message', m), **kw
-                )
+                job['result'] = fn(lambda m: job.__setitem__('message', m))
                 job['status'] = 'done'
             except BaseException as e:  # SystemExit from a bad setting included
                 job['status'] = 'failed'
@@ -201,6 +210,12 @@ def handler(state):
                     if body.get(k) is not None
                 }
                 return self.send(200, state.start(body['line'], body.get('base') or body.get('variant'), **kw))
+            if path == '/api/generate':
+                p.line(body['line'])
+                return self.send(200, state.start_line(body['line']))
+            if path == '/api/script':
+                kw = {k: body[k] for k in ('line', 'text', 'max', 'after', 'id', 'by') if k in body}
+                return self.send(200, {'line': scriptfile.change(p, body.get('op'), **kw)})
             if path == '/api/phonemize':
                 return self.send(200, {'phonemes': phonemize(p, body['engine'], body.get('settings') or {}, body['text'])})
             if path == '/api/message':

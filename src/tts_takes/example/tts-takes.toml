@@ -1,6 +1,7 @@
 # tts-takes project. Paths are relative to this file.
 title = "Example: starlight"
 script = "script.txt"
+# edit_script = false    # when script.txt is made from another file: the page then does not change it
 out = "takes"            # takes, picks, notes and the export go here
 target_lufs = -18.0      # loudness the export's gain brings every line to (speech for video: -16 to -20)
 

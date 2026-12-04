@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Edit the script on the page**: change a line's text and `max`, add a line, move or delete one (`e`). The page
+  writes `script.txt`, keeping comments and the other lines as they were. `edit_script = false` in the config makes
+  the script read-only on the page (for scripts made from another file).
+- No take is lost when a line's text changes: the takes of the old text are marked *old text*, and
+  **New takes for this text** (`g`) or `tts-takes generate` keeps them as `take~2`, … (with pick and note) before
+  making the config's takes again. Earlier, `generate` overwrote them. New takes record the script's text they were
+  made from (`line_text`). `tts-takes status` lists lines whose text changed; `export` warns about picked takes of an
+  older text and writes `old_text` in the manifest.
+- A line without takes has a **Make takes** button on the page.
 - Internal: all project state (takes, picks, notes, hidden takes, messages) is read and written through one place,
   `project.store` (store.py), and every write names who made it. Nothing changes on disk yet; this prepares readable
   per-line files and a history of who did what.

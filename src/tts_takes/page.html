@@ -30,7 +30,17 @@ main{flex:1;min-width:0;padding:.8rem 1.2rem 40vh}
 .text strong{font-weight:600;text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
 .meta{color:var(--ink2);font-size:.8rem}
 .picked{color:var(--ok);font-size:.8rem;font-weight:600}
-.lhead .ask{margin-left:auto;font-size:.76rem;padding:.12rem .5rem}
+.lacts{margin-left:auto;display:flex;gap:.25rem}
+.lacts button{font-size:.76rem;padding:.12rem .5rem}
+.editor{margin-top:.45rem;display:flex;flex-direction:column;gap:.35rem}
+.editor textarea{width:100%;font:inherit;font-size:1.02rem;border:1px solid var(--accent);border-radius:6px;background:var(--bg);color:var(--ink);padding:.35rem .5rem;resize:vertical}
+.editor input[type=number]{width:5.5rem;font:inherit;font-size:.84rem;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--ink);padding:.15rem .35rem}
+.editor .row{align-items:center}
+.editor .help{font-size:.74rem;color:var(--ink2)}
+.line.adding{border:1px dashed var(--accent);background:var(--card)}
+.outdated{display:flex;gap:.6rem;align-items:center;margin-top:.4rem;font-size:.8rem;color:var(--warn)}
+.outdated button{font-size:.76rem;padding:.1rem .5rem}
+.ro{font-size:.78rem;color:var(--ink2);border:1px solid var(--line);border-radius:4px;padding:0 .35rem}
 .takes{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:.5rem;margin-top:.55rem}
 .take{border:1px solid var(--line);border-radius:8px;padding:.45rem .55rem .5rem;background:var(--card);cursor:pointer;min-width:0}
 .take.sel{outline:2px solid var(--accent);outline-offset:-1px}
@@ -98,6 +108,7 @@ kbd{font:600 .72rem ui-monospace,Menlo,monospace;border:1px solid var(--line);bo
   <h1 id="title">tts-takes</h1>
   <span class="count" id="count"></span>
   <span class="busy" id="busy"></span>
+  <span class="ro hide" id="ro"></span>
   <span class="sp"></span>
   <label class="tog" title="Play every take at the loudness it will have after export, so the louder take does not win by being louder"><input type="checkbox" id="match" checked> Level-matched</label>
   <button id="helpbtn">Keys</button>
@@ -127,6 +138,8 @@ kbd{font:600 .72rem ui-monospace,Menlo,monospace;border:1px solid var(--line);bo
     <tr><td><kbd>r</kbd></td><td>one more take like the selected one (new seed)</td></tr>
     <tr><td><kbd>n</kbd></td><td>note on the selected take (goes into the manifest)</td></tr>
     <tr><td><kbd>c</kbd></td><td>write in the notebook about the selected take</td></tr>
+    <tr><td><kbd>e</kbd></td><td>edit the line's text (changes the script)</td></tr>
+    <tr><td><kbd>g</kbd></td><td>make the line's takes again (after its text changed)</td></tr>
     <tr><td><kbd>u</kbd></td><td>next line without a pick</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>close the side panel</td></tr>
   </table>
@@ -134,7 +147,7 @@ kbd{font:600 .72rem ui-monospace,Menlo,monospace;border:1px solid var(--line);bo
 <div id="toast"></div>
 <script>
 const $ = s => document.querySelector(s);
-let S = null, cur = 0, sel = 0, showHidden = {}, playing = null, chain = null, raf = 0, version = '', seen = null, tweak = null, drawerTab = null;
+let S = null, editing = null, cur = 0, sel = 0, showHidden = {}, playing = null, chain = null, raf = 0, version = '', seen = null, tweak = null, drawerTab = null;
 const audio = new Audio(); audio.preload = 'auto';
 let actx = null, gainNode = null;
 
@@ -182,6 +195,18 @@ function changesText(line, i) {   // what differs from the script and plain sett
   if (i.emphasis.pause_ms) c.push(`${i.emphasis.pause_ms} ms before`);
   return c.join(' · ');
 }
+function isStale(line, f) {       // made from an older text of the line (the script changed since)
+  const t = f.line_text ?? (f.parent ? undefined : f.source_text);
+  if (t !== undefined && t !== null) return t !== line.text;
+  return !f.parent && !f.source_text && f.text !== line.spoken;
+}
+function lineNeeds(line) {        // what the line's own takes (the config's) lack: none yet, an older text, some missing
+  const have = S.files[line.id] || {}, names = Object.keys(S.takes);
+  if (!Object.keys(have).length) return 'none';
+  if (names.some(t => have[t] && isStale(line, have[t]))) return 'stale';
+  if (names.some(t => !have[t])) return 'missing';
+  return '';
+}
 
 /* ---------- load and render ---------- */
 async function load() {
@@ -198,22 +223,40 @@ function render(fresh = []) {
   $('#count').textContent = `${picked} of ${S.lines.length} lines picked`;
   const open = S.messages.filter(m => m.from === 'you' && !m.done).length;
   $('#openmsgs').textContent = open; $('#openmsgs').classList.toggle('hide', !open);
+  $('#ro').classList.toggle('hide', S.editable);
+  $('#ro').textContent = 'script: read-only'; $('#ro').title = `${S.script} is made from another file (edit_script = false in the config): edit that file instead`;
   const list = $('#list'); list.innerHTML = '';
+  if (!S.lines.length) {
+    list.innerHTML = S.editable ? '<p class="missing">The script has no lines yet.</p>' : `<p class="missing">${esc(S.script)} has no lines yet.</p>`;
+    if (S.editable) {
+      if (editing && editing.mode === 'add') list.appendChild(addSection(null, -1));
+      else { const b = document.createElement('button'); b.textContent = 'Add a line'; b.onclick = () => startAdd(-1); list.appendChild(b); }
+    }
+  }
   S.lines.forEach((l, i) => {
     const vs = variants(l), pick = S.picks[l.id];
     const el = document.createElement('section');
     el.className = 'line' + (i === cur ? ' cur' : ''); el.id = 'L' + i;
     const jobs = S.jobs.filter(j => j.line === l.id && j.status !== 'done');
-    el.innerHTML = `<div class="lhead"><span class="lid">${esc(l.id)}</span><span class="text">${marked(l.text)}</span>
+    const ed = editing && editing.mode === 'edit' && editing.line === l.id, needs = lineNeeds(l);
+    el.innerHTML = `<div class="lhead"><span class="lid">${esc(l.id)}</span><span class="text">${ed ? '' : marked(l.text)}</span>
       ${l.max ? `<span class="meta">max ${l.max} s</span>` : ''}${pick && vs.includes(pick) ? `<span class="picked">picked: ${esc(pick)}</span>` : ''}
-      ${jobs.map(j => `<span class="job ${j.status}">${esc(j.base)} → new take: ${esc(j.status)}${j.status === 'failed' ? ' – ' + esc(j.message.split('\n').pop()) : ''}</span>`).join(' ')}
+      ${jobs.map(j => `<span class="job ${j.status}">${j.base ? esc(j.base) + ' → new take' : 'takes of the line'}: ${esc(j.status)}${j.status === 'failed' ? ' – ' + esc(j.message.split('\n').pop()) : ''}</span>`).join(' ')}
       ${(S.hidden[l.id] || []).length ? `<a class="hidtog" data-hid="${esc(l.id)}">${showHidden[l.id] ? 'hide' : 'show'} ${(S.hidden[l.id] || []).length} hidden</a>` : ''}
-      <button class="ask" data-ask="${i}">Write in notebook</button></div>`;
+      <span class="lacts">${S.editable && !ed ? `<button data-edit="${i}" title="Change the text (e)">Edit</button><button data-add="${i}" title="Add a line after this one">+ Line</button>` : ''}
+      <button data-ask="${i}">Write in notebook</button></span></div>`;
+    if (ed) el.appendChild(editorEl(l, i));
+    if (needs && !jobs.length) {
+      const o = document.createElement('div'); o.className = 'outdated';
+      const what = {none: 'No takes yet.', stale: 'The text changed: takes of the old text are marked “old text”.', missing: 'Some takes of the config are missing.'}[needs];
+      o.innerHTML = `<span>${what}</span><button data-gen="${i}" title="Make the takes of the config for this line (g). Takes of the old text are kept.">${needs === 'stale' ? 'New takes for this text' : 'Make takes'}</button>`;
+      el.appendChild(o);
+    }
     const grid = document.createElement('div'); grid.className = 'takes';
-    if (!vs.length) grid.innerHTML = '<div class="missing">No takes yet. Run <code>tts-takes generate</code>.</div>';
+    if (!vs.length && Object.keys(S.files[l.id] || {}).length) grid.innerHTML = '<div class="missing">Every take of this line is hidden.</div>';
     vs.forEach((v, k) => {
       const f = S.files[l.id][v], note = S.notes[`${l.id}/${v}`] || '', inf = info(l, v), eng = S.engines[inf.engine] || {};
-      const over = l.max && f.dur > l.max, stale = !f.source_text && f.text !== l.spoken;
+      const over = l.max && f.dur > l.max, stale = isStale(l, f);
       const chg = changesText(l, inf);
       const c = document.createElement('div');
       c.className = 'take' + (i === cur && k === sel ? ' sel' : '') + (pick === v ? ' chosen' : '') + (fresh.includes(l.id + '/' + v) ? ' new' : '') + (isHidden(l, v) ? ' hidden' : '');
@@ -223,7 +266,7 @@ function render(fresh = []) {
         <div class="set" title="${esc(settingsText(inf))}">${esc(settingsText(inf))}</div>
         ${chg ? `<div class="chg" title="${esc(chg)}">${esc(chg)}</div>` : ''}
         <canvas></canvas>
-        <div class="nums"><span class="${over ? 'over' : ''}">${f.dur.toFixed(2)} s${over ? ' over max' : ''}</span><span>${f.lufs} LUFS</span>${f.pitch_hz ? `<span title="median pitch and its spread (10th–90th percentile), rough">${Math.round(f.pitch_hz)} Hz ±${f.pitch_range_st} st</span>` : ''}${stale ? '<span class="stale">old text</span>' : ''}</div>
+        <div class="nums"><span class="${over ? 'over' : ''}">${f.dur.toFixed(2)} s${over ? ' over max' : ''}</span><span>${f.lufs} LUFS</span>${f.pitch_hz ? `<span title="median pitch and its spread (10th–90th percentile), rough">${Math.round(f.pitch_hz)} Hz ±${f.pitch_range_st} st</span>` : ''}${stale ? `<span class="stale" title="Made from an older text of the line: ${esc(f.line_text || f.source_text || f.text)}">old text</span>` : ''}</div>
         <div class="acts"><button data-a="play">Play</button><button data-a="pick">${pick === v ? 'Picked' : 'Pick'}</button><button data-a="tweak">Tweak</button>
           ${parent ? `<button data-a="ab" title="Play ${esc(parent)}, then this take">A/B</button>` : ''}
           ${eng.deterministic ? '' : '<button data-a="again" title="One more take with these settings and a new seed">Again</button>'}<button data-a="note">Note</button>
@@ -252,8 +295,12 @@ function render(fresh = []) {
       th.innerHTML = msgs.map(msgHtml).join(''); el.appendChild(th);
     }
     list.appendChild(el);
+    if (editing && editing.mode === 'add' && editing.after === l.id) list.appendChild(addSection(l, i));
   });
   list.querySelectorAll('[data-hid]').forEach(a => a.onclick = () => { showHidden[a.dataset.hid] = !showHidden[a.dataset.hid]; render(); });
+  list.querySelectorAll('[data-edit]').forEach(b => b.onclick = e => { e.stopPropagation(); startEdit(+b.dataset.edit); });
+  list.querySelectorAll('[data-add]').forEach(b => b.onclick = e => { e.stopPropagation(); startAdd(+b.dataset.add); });
+  list.querySelectorAll('[data-gen]').forEach(b => b.onclick = e => { e.stopPropagation(); makeLineTakes(+b.dataset.gen); });
   list.querySelectorAll('[data-ask]').forEach(b => b.onclick = e => { e.stopPropagation(); cur = +b.dataset.ask; markSel(); openClaude(S.lines[cur].id, null); });
   bindMsgLinks(list);
   document.querySelectorAll('canvas').forEach(c => draw(c, 0));
@@ -292,7 +339,7 @@ function draw(c, frac) {
 const cardAt = (i, k) => document.querySelectorAll(`#L${i} .take`)[k];
 const cardOf = (i, v) => document.querySelector(`#L${i} .take[data-v="${CSS.escape(v)}"]`);
 function markSel() {
-  document.querySelectorAll('.line').forEach((e, i) => e.classList.toggle('cur', i === cur));
+  document.querySelectorAll('.line').forEach(e => e.classList.toggle('cur', e.id === 'L' + cur));
   document.querySelectorAll('.take').forEach(e => e.classList.remove('sel'));
   const c = cardAt(cur, sel); if (c) c.classList.add('sel');
 }
@@ -352,6 +399,65 @@ function doNote(i, k) {
   if (!inp) { inp = document.createElement('input'); inp.className = 'note'; inp.placeholder = 'note, e.g. "too fast at the end"'; c.appendChild(inp);
               bindNote(inp, S.lines[i].id, variants(S.lines[i])[k]); }
   inp.focus();
+}
+
+/* ---------- editing the script: the text of a line, new lines, order ---------- */
+function startEdit(i) { const l = S.lines[i]; if (!l) return; cur = i; editing = {mode: 'edit', line: l.id, text: l.text, max: l.max ?? ''}; render(); focusEditor(); }
+function startAdd(i) { const l = S.lines[i]; cur = Math.max(0, i); editing = {mode: 'add', after: l ? l.id : null, text: '', max: ''}; render(); focusEditor(); }
+function focusEditor() { const t = document.querySelector('.editor textarea'); if (t) { t.focus(); t.selectionStart = t.selectionEnd = t.value.length; } }
+function addSection(l, i) {
+  const el = document.createElement('section'); el.className = 'line adding';
+  el.innerHTML = `<div class="lhead"><span class="lid">new</span><span class="meta">a new line ${l ? 'after ' + esc(l.id) : 'at the end'}</span></div>`;
+  el.appendChild(editorEl(null, i)); return el;
+}
+function editorEl(l, i) {
+  const d = document.createElement('div'); d.className = 'editor';
+  const add = editing.mode === 'add';
+  d.innerHTML = `<textarea rows="2" placeholder="${add ? 'What is said, e.g. The Sun is warm on your [[face]].' : ''}">${esc(editing.text)}</textarea>
+    <div class="row"><label class="meta">max <input type="number" step="0.1" min="0" value="${esc(editing.max)}" placeholder="none"> s</label>
+      <button class="primary" data-ed="save">${add ? 'Add line' : 'Save'}</button><button data-ed="cancel">Cancel</button><span class="sp"></span>
+      ${add ? '' : `<button data-ed="up" title="Move the line up">↑</button><button data-ed="down" title="Move the line down">↓</button><button data-ed="delete">Delete line</button>`}</div>
+    <div class="help">Enter saves, Esc cancels. [[word]] marks the word to stress. This changes ${esc(S.script)}; no take is lost: takes of the old text stay, marked “old text”.</div>`;
+  const tx = d.querySelector('textarea'), mx = d.querySelector('input');
+  const keys = ev => { ev.stopPropagation(); if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); saveEdit(); } else if (ev.key === 'Escape') cancelEdit(); };
+  tx.oninput = () => { editing.text = tx.value; }; tx.onkeydown = keys;
+  mx.oninput = () => { editing.max = mx.value; }; mx.onkeydown = keys;
+  d.onclick = ev => { ev.stopPropagation(); const a = ev.target.dataset.ed;
+    if (a === 'save') saveEdit(); else if (a === 'cancel') cancelEdit();
+    else if (a === 'up' || a === 'down') moveLine(l.id, a === 'up' ? -1 : 1); else if (a === 'delete') deleteLine(l); };
+  return d;
+}
+function cancelEdit() { editing = null; render(); markSel(); }
+async function scriptChange(body) { const r = await post('/api/script', body); await load(); return r.line; }
+async function saveEdit() {
+  const e = editing; if (!e) return;
+  try {
+    if (e.mode === 'edit') {
+      const l = S.lines.find(x => x.id === e.line), changed = l && l.text !== e.text.trim();
+      editing = null; await scriptChange({op: 'edit', line: e.line, text: e.text, max: e.max});
+      if (changed && Object.keys(S.files[e.line] || {}).length) toast('Saved. Takes of the old text are kept and marked; press “New takes for this text” (g) to make new ones.');
+      else toast('Saved');
+    } else {
+      editing = null; const id = await scriptChange({op: 'add', after: e.after, text: e.text, max: e.max});
+      const i = S.lines.findIndex(x => x.id === id); if (i >= 0) { cur = i; markSel(); }
+      toast(`Added line ${id}. Press “Make takes” (g) to hear it.`);
+    }
+  } catch (err) { editing = e; toast(err.message); }
+}
+async function moveLine(id, by) {
+  try { await scriptChange({op: 'move', line: id, by}); cur = S.lines.findIndex(x => x.id === id); editing = {...editing, line: id}; render(); markSel(); focusEditor(); }
+  catch (err) { toast(err.message); }
+}
+async function deleteLine(l) {
+  const n = Object.keys(S.files[l.id] || {}).length;
+  if (!confirm(`Delete line ${l.id} from the script?\n\n“${l.text.replace(/\[\[|\]\]/g, '')}”` + (n ? `\n\nIts ${n} take(s) stay in the takes folder and come back if a line named ${l.id} is added again.` : ''))) return;
+  try { editing = null; await scriptChange({op: 'delete', line: l.id}); cur = Math.min(cur, S.lines.length - 1); markSel(); toast(`Deleted line ${l.id}`); }
+  catch (err) { toast(err.message); }
+}
+async function makeLineTakes(i) {
+  const l = S.lines[i]; if (!l) return;
+  try { await post('/api/generate', {line: l.id}); toast(`Making the takes of line ${l.id}…`); load(); }
+  catch (err) { toast(err.message); }
 }
 
 /* ---------- side panel ---------- */
@@ -514,7 +620,7 @@ async function poll() {
   try {
     const r = await (await fetch('/api/version')).json();
     $('#busy').textContent = r.busy ? (r.busy.by === 'claude' ? 'Claude is making ' : 'Making ') + r.busy.what.join(', ') + '…' : '';
-    const typing = document.activeElement && document.activeElement.closest('#list') && document.activeElement.tagName === 'INPUT';  // a note being written
+    const typing = document.activeElement && document.activeElement.closest('#list') && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);  // a note or a line being written
     if ((r.version !== version || r.running) && !typing) await load();
   } catch (e) { $('#busy').textContent = 'server not reachable'; }
   setTimeout(poll, 1500);
@@ -544,13 +650,15 @@ document.addEventListener('keydown', e => {
   else if (e.key === 't') { if (vs[sel]) openTweak(cur, vs[sel]); }
   else if (e.key === 'c') { e.preventDefault(); openClaude(S.lines[cur].id, vs[sel] || null); }
   else if (e.key === 'r') { if (vs[sel] && !(S.engines[info(S.lines[cur], vs[sel]).engine] || {}).deterministic) doAgain(cur, vs[sel]); else toast('This engine reads a line the same way every time: press t and change a setting instead.'); }
+  else if (e.key === 'e') { e.preventDefault(); if (S.editable) startEdit(cur); else toast($('#ro').title); }
+  else if (e.key === 'g') makeLineTakes(cur);
   else if (e.key === 'u') { const j = S.lines.findIndex((l, i) => i > cur && !S.picks[l.id]); if (j >= 0) go(j); else toast('Every later line has a pick'); }
   else if (e.key === 'Escape') showDrawer(null);
   else if (e.key === '?') $('#help').classList.toggle('hide');
 });
 $('#helpbtn').onclick = () => $('#help').classList.toggle('hide');
 $('#export').onclick = async () => {
-  try { const r = await post('/api/export', {}); toast(`Exported ${r.count} line(s) to ${r.dest}` + (r.missing.length ? ` – ${r.missing.length} without a pick` : '')); }
+  try { const r = await post('/api/export', {}); toast(`Exported ${r.count} line(s) to ${r.dest}` + (r.missing.length ? ` – ${r.missing.length} without a pick` : '') + (r.old_text.length ? ` – picked take of an old text: ${r.old_text.join(', ')}` : '')); }
   catch (e) { toast('Export failed: ' + e.message); }
 };
 window.addEventListener('resize', () => document.querySelectorAll('canvas').forEach(c => draw(c, 0)));

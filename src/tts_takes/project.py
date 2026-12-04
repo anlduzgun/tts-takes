@@ -11,6 +11,7 @@ Script format (plain text, UTF-8), one line of narration per line of the file:
 - `| max 2.8` is the most seconds the line may take (a slot in a video); longer takes are flagged.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -58,6 +59,15 @@ def spoken(text, pronounce):
     for k, v in pronounce.items():
         t = re.sub(r'(?<!\w)' + re.escape(k) + r'(?!\w)', v, t)
     return t
+
+
+def outdated(line, rec):
+    """Whether a take was made from an older text of the line (the script changed since). Takes made before the
+    script text was recorded with them (line_text) are judged by what can still be told."""
+    t = rec.get('line_text') or (None if rec.get('parent') else rec.get('source_text'))
+    if t is not None:
+        return t != line['text']
+    return not rec.get('parent') and not rec.get('source_text') and rec.get('text') != line.get('spoken')
 
 
 class Project:
@@ -122,13 +132,19 @@ class Project:
         except FileNotFoundError:
             return default
 
-    def update(self, name, default, fn):
-        """Read, change and write one state file under a lock, so the page and Claude never overwrite each other."""
+    @contextlib.contextmanager
+    def locked(self):
+        """The project's lock: one change at a time, from the page, Claude or the terminal."""
         import fcntl
 
         os.makedirs(self.out, exist_ok=True)
         with open(self.file('.lock'), 'w') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+    def update(self, name, default, fn):
+        """Read, change and write one state file under a lock, so the page and Claude never overwrite each other."""
+        with self.locked():
             data = self.load(name, default)
             result = fn(data)
             self.save(name, data)

@@ -82,6 +82,40 @@ class Store:
 
         self.p.update('takes.json', {}, apply)
 
+    def rename_take(self, line, old, new, who='config'):
+        """Give a take another name, with its file, pick, note and hidden state; takes made from it follow."""
+        import os
+
+        rec = self.take(line, old)
+        if rec is None:
+            raise SystemExit(f'no take "{old}" for line "{line}"')
+        if self.take(line, new) is not None:
+            raise SystemExit(f'line "{line}" already has a take "{new}"')
+        src = self.p.file(rec['file'])
+        dst = os.path.join(os.path.dirname(src), new + '.wav')
+        if os.path.exists(src):
+            os.replace(src, dst)
+
+        def takes(state):
+            r = state[line].pop(old)
+            r['file'] = os.path.relpath(dst, self.p.out)
+            r.setdefault('was', old)
+            state[line][new] = r
+            for other in state[line].values():
+                if other.get('parent') == old:
+                    other['parent'] = new
+
+        self.p.update('takes.json', {}, takes)
+        if self.picks().get(line) == old:
+            self.pick(line, new, who)
+        note = self.notes().get(f'{line}/{old}')
+        if note:
+            self.note(line, old, '', who)
+            self.note(line, new, note, who)
+        if old in self.hidden().get(line, []):
+            self.hide(line, old, False, who)
+            self.hide(line, new, True, who)
+
     def pick(self, line, name, who='you'):
         """Pick a take for a line, or unpick with name=None."""
 

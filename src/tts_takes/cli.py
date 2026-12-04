@@ -118,15 +118,22 @@ def cmd_export(a):
 
 
 def cmd_status(a):
+    from .project import outdated
+
     p = _project(a.config)
     files, picks = p.store.takes(), p.store.picks()
     print(f'{len(p.lines)} lines, {len(p.takes)} takes per line: {", ".join(p.takes)}')
+    changed = []
     for l in p.lines:
         have = files.get(l['id'], {})
+        old = any(outdated(l, have[t]) for t in p.takes if t in have)
+        changed += [l['id']] if old else []
         print(
             f'{l["id"]:>6}  {len(have):2d} takes  {"pick " + picks[l["id"]] if l["id"] in picks else "no pick":<24} '
-            f'{l["text"][:60]}'
+            f'{l["text"][:60]}{"  (text changed)" if old else ""}'
         )
+    if changed:
+        print(f'The text of {", ".join(changed)} changed: `tts-takes generate` makes new takes and keeps the old ones.')
 
 
 def cmd_voices(a):
