@@ -152,13 +152,43 @@ class Project:
                 held[key] -= 1
             return
         os.makedirs(self.out, exist_ok=True)
-        with open(key, 'w') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            held[key] = 1
-            try:
-                yield
-            finally:
-                held[key] = 0
+        try:
+            with open(key, 'w') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                held[key] = 1
+                try:
+                    yield
+                finally:
+                    held[key] = 0
+        finally:
+            due = _held.__dict__.setdefault('due', set())
+            if key in due:
+                due.discard(key)
+                self.write_vault_note()
+
+    def changed(self):
+        """Something in the project changed (an event went into the log): write the vault note, if the config names
+        one (vaultnote.py), now, or once the change that holds the project's lock is done."""
+        if not self.cfg.get('vault_note'):
+            return
+        key = self.file('.lock')
+        if _held.__dict__.setdefault('paths', {}).get(key):
+            _held.__dict__.setdefault('due', set()).add(key)
+        else:
+            self.write_vault_note()
+
+    def write_vault_note(self):
+        if getattr(_held, 'writing', False):  # reading the state to write it may log a hand edit: that is in it already
+            return
+        _held.writing = True
+        try:
+            from .vaultnote import write
+
+            return write(Project(self.config_path))  # read again: the script or the config may have changed
+        except Exception as e:  # the note is a view; a vault that cannot be written must not stop the change itself
+            print(f'tts-takes: could not write the vault note: {e}', file=sys.stderr)
+        finally:
+            _held.writing = False
 
     def update(self, name, default, fn):
         """Read, change and write one state file under a lock, so the page and Claude never overwrite each other."""

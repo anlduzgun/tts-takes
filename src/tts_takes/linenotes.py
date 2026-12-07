@@ -174,7 +174,7 @@ class LineNote:
     def set_block(self, name, content, top=False):
         """Replace what lies between <!-- tts-takes:name --> and <!-- /tts-takes:name -->, or add the part."""
         rx = re.compile(rf'<!-- tts-takes:{name}\b[^>]*-->.*?<!-- /tts-takes:{name} -->', re.S)
-        label = ' (written by tts-takes; changes between these marks are replaced)' if name == 'takes' else ''
+        label = ' (written by tts-takes; changes between these marks are replaced)' if name in ('takes', 'summary') else ''
         block = f'<!-- tts-takes:{name}{label} -->\n{content.strip()}\n<!-- /tts-takes:{name} -->'
         if rx.search(self.body):
             self.body = rx.sub(lambda m: block, self.body, count=1)

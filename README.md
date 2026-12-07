@@ -115,7 +115,25 @@ changed or removed.
 A project made with an older tts-takes (`takes.json`, `picks.json`, `notes.json`, `hidden.json`, `messages.json`) is
 turned into these files the first time it is opened; the old files are kept in `takes/.tts-takes/old/`.
 `tts-takes migrate --check` says what would change, `tts-takes migrate [--all]` does it now, for one project or for
-every project on the home page.
+every project on the home page; it also writes tts-takes' parts of the line notes again, as today's tts-takes writes
+them.
+
+### A note in your notes vault
+
+If you keep notes in Obsidian (or any folder of Markdown), tts-takes can keep a note about the project there. Name
+the file in the config:
+
+```toml
+vault_note = "~/Documents/Notes/Projects/Starlight/Voice-over.md"
+```
+
+From then on, every change (a take made, a pick, a note, a notebook message, a script edit, an export) writes it
+again: where the project's files are (script, takes, line notes, export), how many lines are picked, a table of every
+line with its text, the pick, the picked file and your notes, what waits for Claude, and the latest changes. No audio
+goes into the vault, only paths to it. Like the line notes, the note is yours too: tts-takes writes only between its
+`<!-- tts-takes:summary -->` marks and its keys `picked` and `tts-takes`; the rest of the front matter (`status`,
+`project`, `tags`, …) is written once and then left to you, and anything you add outside the marks stays. A vault
+that cannot be written is reported and never stops the change itself. `tts-takes migrate` writes it at once.
 
 ### All your projects in one studio
 

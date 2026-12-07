@@ -3,6 +3,7 @@ title = "Example: starlight"
 script = "script.txt"
 # edit_script = false    # when script.txt is made from another file: the page then does not change it
 out = "takes"            # takes, picks, notes and the export go here
+# vault_note = "~/Documents/Notes/Starlight/Voice-over.md"   # a note about the project in your notes vault, kept up to date
 target_lufs = -18.0      # loudness the export's gain brings every line to (speech for video: -16 to -20)
 
 # How the engines should read words they might get wrong. Plain text replacements, whole words only.

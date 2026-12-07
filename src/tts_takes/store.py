@@ -318,9 +318,23 @@ class Store:
             return result
 
     def refresh(self, lines=None):
-        """Write tts-takes' parts of these lines' notes again (every line of the script without `lines`)."""
+        """Write tts-takes' parts of these lines' notes again (every line of the script without `lines`); returns the
+        lines whose note changed."""
+        changed = []
         for line in lines if lines is not None else [l['id'] for l in self.p.lines]:
+            path = self._note_path(line)
+            before = open(path, encoding='utf-8').read() if os.path.exists(path) else None
             self._edit(line)
+            if open(path, encoding='utf-8').read() != before:
+                changed.append(line)
+        return changed
+
+    def _link(self, file):
+        """A take's audio as Obsidian finds it from the line's note: a path relative to the note (`../takes/audio/a/k.wav`),
+        which Obsidian resolves from the note's folder. It plays when the vault you open holds both the note and the
+        audio, whichever folder that is; with `out` outside the project, open the folder that holds both."""
+        rel = os.path.relpath(self.p.file(file), self.p.lines_dir).replace(os.sep, '/')
+        return rel if rel.startswith('../') else './' + rel
 
     def _render(self, line, n):
         from .project import outdated
@@ -349,8 +363,7 @@ class Store:
                 if x
             )
             flags = ', '.join(x for x in ('old text' if l and outdated(l, r) else '', 'hidden' if t in hidden else '') if x)
-            wav = os.path.relpath(self.p.file(r['file']), self.p.root)
-            listen = f'![[{wav}]]' if not wav.startswith('..') else f'`{wav}`'
+            listen = f'![[{self._link(r["file"])}]]'
             dur = f'{r["dur"]:.2f} s' if isinstance(r.get('dur'), (int, float)) else ''
             name = f'**{t}**' if t == pick else t
             cells = ['✓' if t == pick else '', name, made, dur, r.get('lufs', ''), r.get('by', ''), flags, listen]
@@ -416,6 +429,7 @@ class Store:
         os.makedirs(self.p.out, exist_ok=True)
         with open(self.p.file(LOG), 'a', encoding='utf-8') as f:
             f.write(json.dumps(event, ensure_ascii=False) + '\n')
+        self.p.changed()
 
     def history(self, line=None):
         """The events of the log, oldest first; with `line`, only those about that line."""

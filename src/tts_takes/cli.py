@@ -140,15 +140,21 @@ def cmd_migrate(a):
             print(f'skipped {projects.short(c)}: {str(e)[:200]}')
             continue
         old = p.store.outdated_files()
-        if not old:
-            print(f'up to date: {projects.short(p.root)}')
-            continue
         if a.check:
-            print(f'would convert {projects.short(p.root)}: {", ".join(old)}')
+            print(f'would convert {projects.short(p.root)}: {", ".join(old)}' if old else f'up to date: {projects.short(p.root)}')
             continue
-        p.store.convert()
-        kept = projects.short(p.file('.tts-takes', 'old'))
-        print(f'converted {projects.short(p.root)}: {", ".join(old)} (old files kept in {kept})')
+        if old:
+            p.store.convert()
+            kept = projects.short(p.file('.tts-takes', 'old'))
+            print(f'converted {projects.short(p.root)}: {", ".join(old)} (old files kept in {kept})')
+        notes = p.store.refresh()  # tts-takes' parts of the line notes as today's tts-takes writes them
+        if notes:
+            print(f'updated {len(notes)} line note{"s" if len(notes) != 1 else ""} in {projects.short(p.lines_dir)}')
+        elif not old:
+            print(f'up to date: {projects.short(p.root)}')
+        note = p.write_vault_note() if p.cfg.get('vault_note') else None
+        if note:
+            print(f'vault note: {projects.short(note)}')
 
 
 def cmd_again(a):

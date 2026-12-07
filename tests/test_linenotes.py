@@ -33,7 +33,7 @@ def test_a_note_for_every_line(project):
     text = read(p, 'a')
     assert text.startswith('---\nline: a\nstatus: draft\npick:\nmax: 2.8\ntags: [tts-takes]\n---\n')
     assert '> The Sun is warm on your **face**.' in text  # [[face]] would be a link in Obsidian
-    assert '|  | k | kokoro | 1.50 s | -20.1 | config | old text | ![[takes/audio/a/k.wav]] |' in text
+    assert '|  | k | kokoro | 1.50 s | -20.1 | config | old text | ![[../takes/audio/a/k.wav]] |' in text
     assert '- ' in text.split('## History')[1] and 'config made k' in text
     assert os.path.exists(os.path.join(p.lines_dir, 'b.md'))
 
@@ -146,3 +146,16 @@ def test_notes_and_hidden_edited_by_hand_are_logged(project):
         ('hide', 'k~3', None, 'in the note'),
     ]
     assert 'you hid k~3 (in the note)' in read(p, 'a')
+
+
+def test_audio_links_are_relative_to_the_note(tmp_path):
+    """Obsidian resolves `../` links from the note's folder, so the audio plays whichever folder is the vault, and also
+    when the takes live outside the project (science-film: out = "../audio/vo-takes")."""
+    root = tmp_path / 'film' / 'narration'
+    root.mkdir(parents=True)
+    (root / 'script.txt').write_text('[a] One.\n')
+    (root / 'tts-takes.toml').write_text('out = "../audio/vo-takes"\n[[takes]]\nname = "k"\nengine = "kokoro"\n')
+    p = Project(str(root / 'tts-takes.toml'))
+    p.store.add_takes([('a', 'k', {'engine': 'kokoro', 'source_text': 'One.', 'line_text': 'One.'})])
+    assert '![[../../audio/vo-takes/audio/a/k.wav]]' in read(p, 'a')
+    assert p.store.refresh() == []  # nothing to change, nothing written

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A note in your notes vault**: `vault_note = "path/to/note.md"` in the config, and tts-takes keeps a note there
+  about the project, written again with every change: where its files are, lines picked, every line with its pick,
+  the picked file and your notes, what waits for Claude, the latest changes. Paths only, no audio. Only its marked
+  part and its `picked` / `tts-takes` keys are rewritten; the rest is yours.
+- Line notes link to the audio relative to the note (`![[../takes/audio/a/k.wav]]`), also when `out` is outside the
+  project (before, such notes showed only the path). `tts-takes migrate` writes the notes' tts-takes parts again.
 - The notebook's messages are events in `log.jsonl` now (`messages.json` is turned into them, with their times).
 - Notes and hidden takes changed by hand in a line's note are logged too, like picks (`how: in the note`).
 - `tts-takes migrate [CONFIG] [--all] [--check]` turns older projects' files into today's now, or says what would
