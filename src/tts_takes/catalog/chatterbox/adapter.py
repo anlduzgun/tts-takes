@@ -26,14 +26,14 @@ class ChatterboxEngine(Engine):
             'cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'
         )
         m = self.spec['models']
-        repo, weights = m['hf_repo'], m['files']
+        repo, weights, rev = m['hf_repo'], m['files'], m.get('revision')
         local = self.options.get('model_dir') or os.environ.get(m['dir_env'])
         if local:
             self.model = ChatterboxTTS.from_local(os.path.expanduser(local), dev)
         else:
-            from huggingface_hub import try_to_load_from_cache
+            from huggingface_hub import hf_hub_download, try_to_load_from_cache
 
-            if any(not isinstance(try_to_load_from_cache(repo, f), str) for f in weights):
+            if any(not isinstance(try_to_load_from_cache(repo, f, revision=rev), str) for f in weights):
                 size = m.get('size', '')
                 if not ask(
                     f'Chatterbox needs its weights ({size}) from https://huggingface.co/{repo} '
@@ -42,7 +42,9 @@ class ChatterboxEngine(Engine):
                 ):
                     raise SystemExit('Chatterbox weights missing; nothing downloaded.')
                 log(f'downloading the Chatterbox weights ({size}); this takes a while')
-            self.model = ChatterboxTTS.from_pretrained(dev)
+            # the weights of one fixed revision (from_pretrained would take whatever is newest)
+            paths = [hf_hub_download(repo, f, revision=rev) for f in weights]
+            self.model = ChatterboxTTS.from_local(os.path.dirname(paths[0]), dev)
         self.watermarker = perth.PerthImplicitWatermarker()
 
     def synth(self, text, s, seed, phonemes=None):

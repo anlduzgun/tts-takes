@@ -164,7 +164,7 @@ def update(name, yes=False):
             if os.path.isfile(a) and (not os.path.exists(b) or open(a, 'rb').read() != open(b, 'rb').read()):
                 changed.append(f)
     print(f'{name}: ' + (f'newer {", ".join(changed)} in the catalog' if changed else 'description and adapter up to date'))
-    question = f'Update {name}? Its packages are upgraded to their newest versions (this may download)'
+    question = f'Update {name}? Its packages are upgraded as far as its description allows (this may download)'
     if not _yes(question + ('; your copies are kept as .bak.' if changed else '.'), yes):
         raise SystemExit('nothing updated')
     from .engine_client import stop

@@ -18,11 +18,14 @@ reference_from = false
 kind = "python"
 python = "3.11"
 module = "chatterbox"   # importable once the packages are installed (how `doctor` checks)
-packages = ["chatterbox-tts", "setuptools<81"]   # setuptools<81: the Perth watermarker needs pkg_resources
+# The versions tts-takes was tested with: a new release (or new weights) could change the voice or break the adapter.
+# To try newer ones, change them in your copy (~/.tts-takes/engines/chatterbox/engine.toml) and run `engine update`.
+packages = ["chatterbox-tts==0.1.7", "setuptools<81"]   # setuptools<81: the Perth watermarker needs pkg_resources
 
 [models]
 dir_env = "TTS_TAKES_CHATTERBOX_DIR"     # or `model_dir` under [engines.chatterbox]: a folder with the weight files
 hf_repo = "ResembleAI/chatterbox"        # otherwise: the Hugging Face cache (HF_HOME)
+revision = "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"   # the weights as tested; a fixed commit never changes
 size = "about 3 GB"
 files = ["ve.safetensors", "t3_cfg.safetensors", "s3gen.safetensors", "tokenizer.json", "conds.pt"]
 

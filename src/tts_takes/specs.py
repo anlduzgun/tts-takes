@@ -90,6 +90,8 @@ class EngineSpec:
         options = options or {}
         d = options.get('model_dir') or (os.environ.get(self.models['dir_env']) if self.models.get('dir_env') else None)
         d = d or self.models.get('default_dir')
+        if d and d.startswith('~/.cache/') and os.environ.get('XDG_CACHE_HOME'):  # where Linux users keep caches
+            d = os.path.join(os.environ['XDG_CACHE_HOME'], d[len('~/.cache/') :])
         return os.path.expanduser(d) if d else None
 
     def model_files(self):

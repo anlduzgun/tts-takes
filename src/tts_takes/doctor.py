@@ -45,9 +45,10 @@ def _models(spec, opts, py, project):
             py,
             '-c',
             'import sys, json; from huggingface_hub import try_to_load_from_cache as t;'
-            'print(all(isinstance(t(sys.argv[1], f), str) for f in json.loads(sys.argv[2])))',
+            'print(all(isinstance(t(sys.argv[1], f, revision=sys.argv[3] or None), str) for f in json.loads(sys.argv[2])))',
             m['hf_repo'],
             json.dumps(files),
+            m.get('revision') or '',
         ],
         capture_output=True,
         text=True,

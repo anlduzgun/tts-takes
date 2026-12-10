@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tts-takes"
-version = "0.3.0"
+version = "0.4.0"
 description = "Generate several takes of every narration line with local text-to-speech, listen side by side in the browser, pick the best, export with a manifest."
 readme = "README.md"
 license = { text = "MIT" }
@@ -15,6 +15,11 @@ classifiers = [
   "Programming Language :: Python :: 3",
   "Topic :: Multimedia :: Sound/Audio :: Speech",
 ]
+
+[project.urls]
+Homepage = "https://github.com/anlduzgun/tts-takes"
+Issues = "https://github.com/anlduzgun/tts-takes/issues"
+Changelog = "https://github.com/anlduzgun/tts-takes/blob/main/CHANGELOG.md"
 
 [project.scripts]
 tts-takes = "tts_takes.cli:main"

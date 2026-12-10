@@ -28,7 +28,7 @@ Needs [uv](https://docs.astral.sh/uv/) (`brew install uv`, or see its site). It 
 if you do not have one.
 
 ```bash
-git clone https://github.com/<you>/tts-takes && cd tts-takes
+git clone https://github.com/anlduzgun/tts-takes && cd tts-takes
 uv tool install --python 3.11 --editable .   # the `tts-takes` command (about 100 MB)
 ```
 
@@ -51,7 +51,31 @@ frees its memory. `tts-takes engines` shows which are running, `tts-takes engine
 
 **Model files are downloaded only after you say yes.** On first use each engine names what it needs, where from, how
 big and under which licence, and asks. `--yes` skips the question for scripts. Files with a known SHA-256 sum (Kokoro's)
-are checked against it.
+are checked against it. The engines' packages and Chatterbox's weights are pinned to the versions tts-takes was tested
+with, so a new release cannot change the voice or break a take unnoticed.
+
+### Where files go, and removing them
+
+| What | Where | Size | Move it with |
+|---|---|---|---|
+| The `tts-takes` command | uv's tool folder (`uv tool dir`) | ~100 MB | |
+| Each engine's description and Python environment | `~/.tts-takes/engines/<name>/` | Kokoro ~130 MB, Chatterbox ~1 GB | `TTS_TAKES_HOME` |
+| The home page's project list | `~/.tts-takes/projects.toml` | tiny | `TTS_TAKES_HOME` |
+| Kokoro's model files | `~/.cache/tts-takes/kokoro/` (`$XDG_CACHE_HOME/tts-takes/kokoro/` if set) | 353 MB | `TTS_TAKES_KOKORO_DIR`, or `model_dir` under `[engines.kokoro]` |
+| Chatterbox's weights | the Hugging Face cache, `~/.cache/huggingface/hub/models--ResembleAI--chatterbox/`, shared with other programs that use Hugging Face | ~3 GB | `HF_HOME`, or a folder of your own with `TTS_TAKES_CHATTERBOX_DIR` / `model_dir` |
+| Everything of a project: takes, line notes, log, export | the project's folder (`takes/`, `lines/`) | ~100–300 KB per take | `out` and `lines` in its config |
+
+Nothing is written anywhere else (nothing in this repository's folder, nothing system-wide). `tts-takes doctor` shows
+the folders in use. To remove tts-takes completely:
+
+```bash
+tts-takes engine remove kokoro && tts-takes engine remove chatterbox
+uv tool uninstall tts-takes
+rm -rf ~/.tts-takes ~/.cache/tts-takes
+rm -rf ~/.cache/huggingface/hub/models--ResembleAI--chatterbox   # unless another program uses these weights
+```
+
+Your projects stay where they are.
 
 ## Quick start
 
@@ -76,6 +100,17 @@ tts-takes export          # → takes/export/open.wav, 02.wav, … and manifest.
 ```
 
 Picks, notes and hidden takes are saved as you go, so you can stop and come back.
+
+**In git**, keep what is small and tells the story, and leave the audio out (a take is 100–300 KB; it can be made again,
+and the export is what you ship):
+
+```gitignore
+takes/**/*.wav
+takes/export/
+```
+
+That keeps `script.txt`, `tts-takes.toml`, `lines/` (picks and notes), each take's `.json` (how to make it again) and
+`takes/log.jsonl` (the history). The `.tts-takes/` and lock files in `takes/` are small and harmless either way.
 
 ### A note per line, `lines/<id>.md`
 
@@ -298,14 +333,16 @@ older text of the line has `old_text`, that text. A take's `note` is included wh
 ```bash
 tts-takes engines                 # what there is: added or not, running or not
 tts-takes engine add kokoro       # from the catalog, or: tts-takes engine add path/to/my-engine/
-tts-takes engine update kokoro    # newer description, adapter and packages
+tts-takes engine update kokoro    # newer description and adapter from the catalog, packages as it pins them
 tts-takes engine remove kokoro    # its model files stay in ~/.cache
 ```
 
 `engine add` copies the engine's folder to `~/.tts-takes/engines/<name>/` (set `TTS_TAKES_HOME` to move it) and makes
 its own Python environment there with [uv](https://docs.astral.sh/uv/), after showing what it installs and under which
 licence. Model files are still downloaded only on first use, after asking. The folder's files are yours to edit;
-`engine update` keeps your copies as `.bak` when the catalog has newer ones.
+`engine update` keeps your copies as `.bak` when the catalog has newer ones. To try a newer version of an engine's
+packages or weights than the one tts-takes pins, change `packages` (or `revision`) in your copy's `engine.toml` and run
+`engine update`.
 
 An engine is a folder with two files:
 

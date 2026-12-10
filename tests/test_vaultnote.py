@@ -44,11 +44,11 @@ def test_your_writing_is_kept(project):
     make, note = project
     p = make()
     p.store.pick('a', 'k')
-    text = note.read_text().replace('status: active', 'status: done\nproject: Quiet Wonder') + '\n## Mine\nKeep this.\n'
+    text = note.read_text().replace('status: active', 'status: done\nproject: Starlight film') + '\n## Mine\nKeep this.\n'
     note.write_text(text)
     p.store.message('you', 'Line b please', line='b')
     out = note.read_text()
-    assert 'status: done' in out and 'project: Quiet Wonder' in out and '## Mine\nKeep this.' in out
+    assert 'status: done' in out and 'project: Starlight film' in out and '## Mine\nKeep this.' in out
     assert '## Waiting for Claude' in out and 'Line b please (line b)' in out
     assert out.count('<!-- tts-takes:summary') == 1
 

@@ -37,10 +37,22 @@ def test_shipped_engines(home):
 def test_model_dir_order(home, monkeypatch):
     k = specs.find('kokoro')
     monkeypatch.delenv('TTS_TAKES_KOKORO_DIR', raising=False)
+    monkeypatch.delenv('XDG_CACHE_HOME', raising=False)
     assert k.model_dir() == os.path.expanduser('~/.cache/tts-takes/kokoro')
     monkeypatch.setenv('TTS_TAKES_KOKORO_DIR', '/env/dir')
     assert k.model_dir() == '/env/dir'
     assert k.model_dir({'model_dir': '/config/dir'}) == '/config/dir'
+    monkeypatch.delenv('TTS_TAKES_KOKORO_DIR')
+    monkeypatch.setenv('XDG_CACHE_HOME', '/xdg/cache')  # Linux users' cache folder is followed
+    assert k.model_dir() == '/xdg/cache/tts-takes/kokoro'
+
+
+def test_shipped_engines_are_pinned(home):
+    """A new release or new weights could change the voice: the catalog names the versions it was tested with."""
+    for name in ('kokoro', 'chatterbox'):
+        packages = specs.find(name).runtime['packages']
+        assert any('==' in p for p in packages), packages
+    assert len(specs.find('chatterbox').models['revision']) == 40
 
 
 def test_added_engine(home):

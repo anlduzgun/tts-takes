@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
+- The engines' packages are pinned to the versions tts-takes was tested with (`chatterbox-tts==0.1.7`,
+  `kokoro-onnx==0.6.1`), and Chatterbox's weights to one fixed revision on Hugging Face, so a new release cannot
+  change the voice or break the adapter unnoticed. To try newer ones, change your copy of the engine's `engine.toml`.
+- Kokoro's model files follow `XDG_CACHE_HOME` when it is set; a download shows its progress in the terminal.
+- README: where every file goes (engines, models, projects), how to remove tts-takes completely, and what of a project
+  to keep in git.
 - **A note in your notes vault**: `vault_note = "path/to/note.md"` in the config, and tts-takes keeps a note there
   about the project, written again with every change: where its files are, lines picked, every line with its pick,
   the picked file and your notes, what waits for Claude, the latest changes. Paths only, no audio. Only its marked

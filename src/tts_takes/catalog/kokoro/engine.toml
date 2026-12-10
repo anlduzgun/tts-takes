@@ -18,7 +18,7 @@ reference_from = true   # other engines can be given a reference clip made from 
 [runtime]
 kind = "python"
 python = "3.11"
-packages = ["kokoro-onnx>=0.4"]
+packages = ["kokoro-onnx==0.6.1"]   # the version tested; to try a newer one, change your copy and run `engine update`
 module = "kokoro_onnx"   # importable once the packages are installed (how `doctor` checks)
 
 [models]
