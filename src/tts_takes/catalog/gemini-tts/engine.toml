@@ -5,7 +5,7 @@ title = "Google AI Studio (Gemini TTS)"
 adapter = "adapter:GeminiTTSEngine"
 provider_type = "cloud"
 about = """Expressive cloud speech generation via Google AI Studio (Gemini TTS). Direct tone, pacing, accents,
-and emotion with natural-language style prompts across 30 prebuilt voices, with strong English and Turkish support."""
+and emotion with natural-language style prompts across 30 prebuilt voices in multiple languages."""
 languages = ["en-US", "tr-TR", "de-DE", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "pt-BR", "hi-IN", "ar-EG", "multilingual"]
 license = "Google Gemini API Terms of Service (Cloud API)"
 
@@ -21,7 +21,7 @@ multi_speaker = true
 watermark = "SynthID (Google AI)"
 homepage = "https://aistudio.google.com/"
 pricing_note = "Google AI Studio free tier & pay-as-you-go API"
-tags = ["cloud", "style-prompt", "turkish", "30-voices", "ready"]
+tags = ["cloud", "style-prompt", "30-voices", "ready"]
 
 [auth]
 env_vars = ["GEMINI_API_KEY", "GOOGLE_API_KEY"]

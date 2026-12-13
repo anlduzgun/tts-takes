@@ -6,7 +6,6 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronsUpDown,
-  Cloud,
   Cpu,
   FileText,
   FolderOpen,
@@ -34,6 +33,7 @@ import { toast } from '@/lib/toast'
 import type { HubEngine, Job, Notebook, Preferences, Preset, ProjectState, ProjectSummary, ScratchRunResult } from '@/types'
 import { CommandPalette, type PaletteCommand } from '@/components/CommandPalette'
 import { FolderPickerModal } from '@/components/FolderPickerModal'
+import { RegionEditor } from '@/components/takes/RegionNotes'
 import { GlobalTransportBar } from '@/components/GlobalTransportBar'
 import { NewProjectModal } from '@/components/NewProjectModal'
 import { ShortcutsModal } from '@/components/ShortcutsModal'
@@ -53,7 +53,7 @@ type TopNav = 'workspace' | 'hub' | 'presets' | 'settings'
 type ProjectSubView = 'notebook' | 'script' | 'cast' | 'refs' | 'files'
 
 const isActiveJob = (j: Job) => j.status === 'queued' || j.status === 'running'
-const ENGINE_ERROR_RE = /not installed|api key|consent|keychain|engine|model weights|missing model|gemini/i
+const ENGINE_ERROR_RE =/not installed|api key|consent|keychain|engine|model weights|missing model/i
 
 /** Views call onToast(msg,'err') for errors and onToast(msg) for confirmations. */
 const onToast = (msg: string, tone: 'ok' | 'err' = 'ok') => {
@@ -103,6 +103,9 @@ export function App() {
   const levelMatchedRef = useRef(levelMatched)
   levelMatchedRef.current = levelMatched
   const toastedJobs = useRef<Set<string>>(new Set())
+
+  // Keep playback and comparison pins inside the project and notebook they came from.
+  useEffect(() => audioEngine.reset(), [activeProjectId, activeNotebookId])
 
   // Apply theme class to <html>
   useEffect(() => {
@@ -282,7 +285,14 @@ export function App() {
       if (isTypingTarget(e.target)) return
       const modalOpen = Boolean(document.querySelector('[aria-modal="true"]'))
 
-      if (e.code === 'Space' && !e.shiftKey) {
+      if (modalOpen) return
+      if (e.code === 'KeyN' && !e.shiftKey) {
+        const { track, loopStart, loopEnd } = audioEngine.getSnapshot()
+        if (track?.review && loopStart !== null && loopEnd !== null) {
+          e.preventDefault()
+          emitApp('tts:region-note', { track, range: { start_s: loopStart, end_s: loopEnd, text: '' } })
+        }
+      } else if (e.code === 'Space' && !e.shiftKey) {
         e.preventDefault()
         audioEngine.togglePlayPause()
       } else if (e.code === 'KeyB' && !e.shiftKey) {
@@ -343,7 +353,6 @@ export function App() {
     () => hubEngines.filter((e) => e.provider_type === 'local' && e.installed).length,
     [hubEngines],
   )
-  const geminiEngine = useMemo(() => hubEngines.find((e) => e.name === 'gemini-tts'), [hubEngines])
 
   /** Notebook ids with a queued/running job (meta.notebook_id from execute_cell / fork; label fallback). */
   const busyNotebookIds = useMemo(() => {
@@ -420,11 +429,6 @@ export function App() {
     setTopNav('workspace')
     setSubView('script')
     emitWhenReady('script', () => emitApp(name, {}))
-  }
-
-  const connectGemini = () => {
-    setTopNav('hub')
-    window.setTimeout(() => emitApp('tts:focus-gemini-key', {}), 80)
   }
 
   const openPalette = (mode: 'all' | 'projects' = 'all') => {
@@ -579,17 +583,9 @@ export function App() {
 
     cmds.push(
       { id: 'go:home', group: 'Go to', label: 'Home · Quick Lab', keywords: 'welcome scratch', icon: <Home className={ic} />, run: goHome },
-      { id: 'go:hub', group: 'Go to', label: 'Model Hub', keywords: 'engines install models', icon: <Cpu className={ic} />, run: () => setTopNav('hub') },
+      { id: 'go:hub', group: 'Go to', label: 'Model Hub', keywords: 'engines install models api keys providers connect cloud', icon: <Cpu className={ic} />, run: () => setTopNav('hub') },
       { id: 'go:presets', group: 'Go to', label: 'Presets', icon: <Bookmark className={ic} />, run: () => setTopNav('presets') },
       { id: 'go:settings', group: 'Go to', label: 'Settings', keywords: 'preferences lufs', icon: <Settings className={ic} />, run: () => setTopNav('settings') },
-      {
-        id: 'app:gemini',
-        group: 'General',
-        label: geminiEngine?.auth_status?.configured ? 'Gemini TTS key…' : 'Connect Gemini TTS…',
-        keywords: 'api key google ai studio cloud',
-        icon: <Cloud className={ic} />,
-        run: connectGemini,
-      },
       {
         id: 'app:theme',
         group: 'General',
@@ -659,6 +655,8 @@ export function App() {
               <button
                 key={item.id}
                 onClick={() => setTopNav(item.id)}
+                title={item.id === 'hub' ? 'Manage local voices and cloud API keys' : item.label}
+                aria-label={item.label}
                 aria-current={topNav === item.id ? 'page' : undefined}
                 className={cn(
                   'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer',
@@ -668,7 +666,7 @@ export function App() {
                 )}
               >
                 <item.icon className="w-3.5 h-3.5" />
-                {item.label}
+                <span className="hidden md:inline">{item.label}</span>
               </button>
             ))}
           </nav>
@@ -677,7 +675,7 @@ export function App() {
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => openPalette('all')}
-            className="hidden sm:inline-flex items-center gap-2 h-7 pl-2.5 pr-1.5 rounded-lg text-[11px] text-[var(--fg-faint)] bg-[var(--bg-subtle)] hover:text-[var(--fg)] cursor-pointer w-52 justify-between"
+            className="hidden xl:inline-flex items-center gap-2 h-7 pl-2.5 pr-1.5 rounded-lg text-[11px] text-[var(--fg-faint)] bg-[var(--bg-subtle)] hover:text-[var(--fg)] cursor-pointer w-52 justify-between"
             title="Command palette"
           >
             <span className="inline-flex items-center gap-1.5">
@@ -694,18 +692,6 @@ export function App() {
             <span className="font-mono tabular-nums">{localInstalledCount}</span> local
           </button>
 
-          <button
-            onClick={connectGemini}
-            className={cn(
-              'hidden md:inline-flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-[11px] cursor-pointer transition-colors',
-              geminiEngine?.auth_status?.configured
-                ? 'text-[var(--cloud)] hover:bg-[var(--cloud-soft)]'
-                : 'text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--bg-subtle)]',
-            )}
-          >
-            <Cloud className="w-3 h-3" />
-            <span>{geminiEngine?.auth_status?.configured ? 'Gemini ready' : 'Connect Gemini TTS'}</span>
-          </button>
 
           <button
             onClick={() => setJobsDrawerOpen((v) => !v)}
@@ -920,7 +906,7 @@ export function App() {
               </div>
 
               {globalsLoaded && readyEngines.length === 0 && (
-                <Onboarding engines={hubEngines} jobs={jobs} onRefresh={refreshHub} onError={(m) => toast.error(m)} />
+                <Onboarding onOpenHub={() => setTopNav('hub')} />
               )}
 
               <QuickLabPrompt
@@ -1165,6 +1151,10 @@ export function App() {
 
       {/* PERSISTENT TRANSPORT BAR (always visible) */}
       <GlobalTransportBar />
+      <RegionEditor onSaved={({ projectId, target }) => {
+        if ('notebook' in target) void loadNotebook(projectId, target.notebook)
+        else void loadProject(projectId)
+      }} />
 
       {/* OVERLAYS */}
       <CommandPalette

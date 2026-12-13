@@ -1,3 +1,5 @@
+import type { ActiveTrack, RegionNote } from '@/types'
+
 /**
  * Cross-component app commands (Command Palette → views, header → onboarding, …).
  * Fire-and-forget DOM CustomEvents so producers and consumers stay decoupled.
@@ -13,8 +15,7 @@ export interface AppEventMap {
   'tts:play-full-cut': Record<string, never>
   /** Open the Export panel in Script Studio. */
   'tts:open-export': Record<string, never>
-  /** Scroll to and focus the Gemini API key input (Model Hub card or onboarding). */
-  'tts:focus-gemini-key': Record<string, never>
+  'tts:region-note': { track: ActiveTrack; range: Omit<RegionNote, 'id'> & { id?: string } }
 }
 
 export type AppEventName = keyof AppEventMap

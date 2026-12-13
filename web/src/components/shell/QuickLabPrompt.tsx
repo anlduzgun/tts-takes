@@ -53,7 +53,7 @@ export function QuickLabPrompt({ readyCount, readyNames = [], onLaunched, onErro
         }}
         placeholder={
           disabled
-            ? 'Connect Gemini TTS or install Kokoro below, then type a line here to hear it.'
+            ? 'Choose a voice engine in Model Hub, then type a line here to hear it.'
             : 'Type a line, press ⇧↵ to hear it across every ready engine'
         }
         className="w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-[15px] leading-relaxed text-[var(--fg)] placeholder:text-[var(--fg-faint)] focus:outline-none disabled:cursor-not-allowed"

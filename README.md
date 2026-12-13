@@ -90,10 +90,8 @@ The example asks for two Kokoro and three Chatterbox takes of each line. If you 
 `[[takes]]` of the other from `tts-takes.toml` first. On an Apple M-series Mac, Kokoro needs about a second per line and
 Chatterbox about seven.
 
-On the page: `↓`/`↑` move between lines, `1`…`9` play a take, `Enter` picks the selected take and moves on, `a` plays
-all takes of a line in turn, `t` tweaks a take, `b` compares it A/B with the take it came from, `h` hides a take you
-are done with (it is kept), `c` writes in the notebook, `n` adds a note, `r` makes one more take with a new seed, `?`
-shows all keys. Then:
+In Audio Lab, use `J` and `K` to move between takes and `1` through `9` to play a take. Press `P` to pick a script take.
+Open **?** for the other shortcuts. The older listening page has its own shortcuts under `tts-takes listen --legacy`.
 
 ```bash
 tts-takes export          # → takes/export/open.wav, 02.wav, … and manifest.json  (or press "Export picks")
@@ -111,6 +109,29 @@ takes/export/
 
 That keeps `script.txt`, `tts-takes.toml`, `lines/` (picks and notes), each take's `.json` (how to make it again) and
 `takes/log.jsonl` (the history). The `.tts-takes/` and lock files in `takes/` are small and harmless either way.
+
+### Review a recording
+
+In an Audio Notebook, **+ Add cell** appends a blank synthesis cell with the last voice settings.
+To insert one between experiments, use **Add synthesis cell** below the preceding cell.
+
+Use the speed selector in the player to listen at 0.75× to 1.5×. The player keeps the original pitch
+and the timestamps of your notes. It processes speech locally and uses the browser’s built-in speed control
+for recordings over three minutes or if the local processor is unavailable. The WAV files stay unchanged.
+
+In an Audio Notebook or Production Script, drag across the waveform to loop a phrase. Choose **Add note** or
+press `N`, write what you want to change, then press Enter. You can adjust the start and end in seconds.
+Click a saved timestamp to replay it, or its text to edit or delete the note. The speech bubble beside the
+take is for feedback on the whole recording.
+
+Play one take and Shift-click Play on another to compare. Press `B` to switch between them. The **…** menu also
+lets you pin A and B, hide a take, or generate a variation. **Playback** opens loudness matching and A/B alignment.
+To connect a cloud provider, open **Model Hub → Cloud & API keys**. Providers marked **Planned** are unavailable.
+
+Notebook feedback lives in `notebooks/*.lab.json`. Promoting an output copies its timed notes into the new
+script take. Each script take stores its ranges in the JSON file beside the WAV and shows them in `lines/<id>.md`.
+The MCP tool `listening_notes` returns annotated takes with their audio paths, whole-take notes and
+`regions` (start and end in seconds, plus text). Reading notes does not send audio to a provider.
 
 ### A note per line, `lines/<id>.md`
 
@@ -301,7 +322,7 @@ whether to trust it. (Keep `.mcp.json` out of version control if the project is 
 ![The notebook: your note, Claude's answer with buttons for its takes](docs/claude.jpg)
 
 Claude cannot hear. It works from your words and from measurements, and says so; you stay the judge. It does not pick
-takes unless you ask, and leaves takes you hid alone. Its tools: `overview`, `get_messages`, `reply`, `make_take`,
+takes unless you ask, and leaves takes you hid alone. Its tools: `overview`, `listening_notes`, `get_messages`, `reply`, `make_take`,
 `pick`, `note`, `phonemize`, `engine_guide`; `overview` of one line includes its history. Any other MCP client can use the same server: `tts-takes mcp CONFIG`.
 
 Prefer the command line? `claude mcp add tts-takes --scope project -- "$(which tts-takes)" mcp "$PWD/tts-takes.toml"`

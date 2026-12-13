@@ -25,10 +25,12 @@ Writes happen under the project's lock, so the page, Claude and the terminal nev
 """
 
 import glob
+import html
 import json
 import os
 import re
 import time
+import uuid
 
 from .linenotes import LineNote, new_note
 
@@ -57,6 +59,32 @@ def _write(path, rec):
 def _read(path):
     with open(path, encoding='utf-8') as f:
         return json.load(f)
+
+
+def change_region(rec, change):
+    """Modify one note on the current recording. Call under the project lock."""
+    regions = list(rec.get('regions') or [])
+    rid = change.get('id')
+    if rid:
+        existing = next((n for n in regions if n['id'] == rid), None)
+        if not existing:
+            raise SystemExit('This note no longer exists. Refresh the project.')
+        regions.remove(existing)
+    if change.get('delete'):
+        if not rid:
+            raise SystemExit('Choose a note to delete.')
+    else:
+        text = (change.get('text') or '').strip()
+        if not text:
+            raise SystemExit('Write a note before saving.')
+        a, b = change.get('start_s'), change.get('end_s')
+        duration = rec.get('dur') or 0
+        if a is None or b is None or not (0 <= a < b <= duration) or b - a < 0.05 - 1e-6:
+            raise SystemExit('Select at least 0.05 seconds within the recording.')
+        regions.append({'id': rid or uuid.uuid4().hex, 'start_s': a, 'end_s': b, 'text': text})
+        regions.sort(key=lambda n: n['start_s'])
+    rec['regions'] = regions
+    return regions
 
 
 class Store:
@@ -375,6 +403,13 @@ class Store:
             if rows
             else ['No takes yet.']
         )
+        ranges = [
+            f'- {t} · {n["start_s"]:.3f}–{n["end_s"]:.3f} s · {html.escape(" ".join(n["text"].split()), quote=False)}'
+            for t in order
+            for n in takes[t].get('regions', [])
+        ]
+        if ranges:
+            table.extend(['', '## Region notes', *ranges])
         events = [e for e in self.history(line) if e.get('what') != 'convert'][-30:]
         hist = [f'- {e["time"][:16].replace("T", " ")} · {_event(e)}' for e in events] or ['- nothing yet']
         n.set_block('takes', '\n'.join(['## Takes', *table, '', '## History', *hist]))
@@ -458,6 +493,21 @@ class Store:
             _write(self._info(line, name), rec)
             self.log(rec['by'], 'take', line=line, take=name, parent=rec.get('parent'), why=rec.get('origin') or None)
         self.refresh(sorted({line for line, _, _ in records}))
+
+    def region_note(self, line, name, created, change):
+        self.p.line(line)
+        with self.p.locked():
+            if line in ('.', '..') or name not in self.takes_of(line):
+                raise SystemExit('Take not found.')
+            path = self._info(line, name)
+            rec = _read(path)
+            if rec.get('created') != created:
+                raise SystemExit('The recording has changed. Reload before adding notes.')
+            regions = change_region(rec, change)
+            _write(path, rec)
+            self.log('you', 'region_note', line=line, take=name, count=len(regions))
+            self.refresh([line])
+        return regions
 
     def add_measurements(self, found):
         """Add measurements to existing takes: {(line, take): {measure: value}}."""
@@ -586,6 +636,8 @@ def _event(e):
             + (f' from {e["parent"]}' if e.get('parent') else '')
             + (f' ({q(e["why"])})' if e.get('why') else '')
         )
+    if what == 'region_note':
+        return f'{who} updated region notes on {t}'
     if what == 'rename':
         return f'{e.get("was")} kept as {t}' + (f': {e["why"]}' if e.get('why') else '')
     if what == 'pick':

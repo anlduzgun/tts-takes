@@ -84,6 +84,7 @@ export function InteractiveWaveform({
   // Latest render inputs for the imperative draw (rAF reads these, never React state).
   const inputs = {
     outline: track.outline,
+    regions: track.regions,
     dur,
     scale,
     maxDuration,
@@ -205,6 +206,13 @@ export function InteractiveWaveform({
       ctx.lineTo(xl, h)
       ctx.stroke()
       ctx.setLineDash([])
+    }
+
+    // A thin marker keeps the waveform and the current selection readable.
+    ctx.fillStyle = pal.warn
+    for (const region of p.regions || []) {
+      const left = xOf(region.start_s)
+      ctx.fillRect(left, h - 3, Math.max(2, xOf(region.end_s) - left), 3)
     }
 
     // Playhead
@@ -349,8 +357,7 @@ export function InteractiveWaveform({
     if (d.dragging) {
       const a = xToTime(Math.min(d.startX, x))
       const b = xToTime(Math.max(d.startX, x))
-      if (!active) audioEngine.play(track, a)
-      audioEngine.setLoop(a, b)
+      if (b > a) audioEngine.selectRange(track, a, b)
     } else {
       const t = xToTime(x)
       if (active) {
@@ -398,7 +405,7 @@ export function InteractiveWaveform({
       onPointerLeave={onPointerLeave}
       onDoubleClick={onDoubleClick}
       aria-label={`Waveform: ${track.title}`}
-      title={transport ? undefined : 'Click to play from here · drag to loop · double-click to clear loop'}
+      title={`Click to play · Drag to loop${track.review ? ' or add a note' : ''} · Double-click to clear`}
     >
       <canvas ref={canvasRef} className="absolute inset-0 block pointer-events-none" />
       <div

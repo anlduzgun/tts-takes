@@ -4,7 +4,7 @@ import glob
 import os
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, FiniteFloat
 
 from .. import config_edit, notebooks, projects, scriptfile, secrets, specs
 from ..export import export as run_export
@@ -131,6 +131,27 @@ class NoteBody(BaseModel):
     line: str
     variant: str
     note: str = ''
+
+
+class NotebookTake(BaseModel):
+    notebook: str
+    cell: str
+    output: str
+
+
+class ScriptTake(BaseModel):
+    line: str
+    variant: str
+    created: str | None = None
+
+
+class RegionNoteBody(BaseModel):
+    target: NotebookTake | ScriptTake
+    id: str | None = None
+    start_s: FiniteFloat | None = None
+    end_s: FiniteFloat | None = None
+    text: str | None = None
+    delete: bool = False
 
 
 class HideBody(BaseModel):
@@ -414,6 +435,22 @@ def set_note(pid: str, body: NoteBody):
     try:
         _proj(pid).store.note(body.line, body.variant, body.note)
         return {'ok': True}
+    except SystemExit as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+
+
+@router.post('/api/projects/{pid}/region-note')
+def region_note(pid: str, body: RegionNoteBody):
+    p = _proj(pid)
+    target = body.target
+    change = body.model_dump(exclude={'target'})
+    try:
+        if isinstance(target, NotebookTake):
+            out = notebooks.update_output(p, target.notebook, target.cell, target.output, region=change)
+            regions = out['regions']
+        else:
+            regions = p.store.region_note(target.line, target.variant, target.created, change)
+        return {'regions': regions}
     except SystemExit as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
 

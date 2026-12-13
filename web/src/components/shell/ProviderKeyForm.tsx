@@ -4,22 +4,10 @@ import { api } from '@/lib/api'
 import type { HubEngine, ProviderAuthStatus } from '@/types'
 import { Button, Input, cn } from '@/components/ui'
 
-/** DOM id of the Gemini key input; `tts:focus-gemini-key` scrolls to and focuses it. */
-export const GEMINI_KEY_INPUT_ID = 'tt-gemini-key'
-
-export function focusGeminiKeyInput(): boolean {
-  const el = document.getElementById(GEMINI_KEY_INPUT_ID) as HTMLInputElement | null
-  if (!el) return false
-  el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  window.setTimeout(() => el.focus({ preventScroll: true }), 250)
-  return true
-}
-
 interface Props {
   engine: HubEngine
   onSaved: (status: ProviderAuthStatus) => void
   onError: (msg: string) => void
-  inputId?: string
   autoFocus?: boolean
   className?: string
 }
@@ -28,7 +16,7 @@ interface Props {
  * Inline API key entry for a cloud provider. The consent checkbox starts
  * UNTICKED unless the user consented before; saving requires it.
  */
-export function ProviderKeyForm({ engine, onSaved, onError, inputId, autoFocus, className }: Props) {
+export function ProviderKeyForm({ engine, onSaved, onError, autoFocus, className }: Props) {
   const [key, setKey] = useState('')
   const [consent, setConsent] = useState<boolean>(Boolean(engine.auth_status?.consent))
   const [busy, setBusy] = useState(false)
@@ -60,7 +48,7 @@ export function ProviderKeyForm({ engine, onSaved, onError, inputId, autoFocus, 
         <div className="relative flex-1">
           <KeyRound className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--fg-faint)]" />
           <Input
-            id={inputId}
+            aria-label={`API key for ${engine.title}`}
             type="password"
             autoComplete="off"
             spellCheck={false}
@@ -104,7 +92,7 @@ export function ProviderKeyForm({ engine, onSaved, onError, inputId, autoFocus, 
           rel="noreferrer"
           className="inline-flex items-center gap-1 text-[11px] text-[var(--cloud)] hover:underline"
         >
-          {engine.name.includes('gemini') ? 'Get a key in Google AI Studio' : 'Get an API key'} <ExternalLink className="w-3 h-3" />
+          Get an API key <ExternalLink className="w-3 h-3" />
         </a>
       )}
     </div>

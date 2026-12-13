@@ -4,7 +4,7 @@
     "title": "Qwen3-TTS (MLX)",
     "provider_type": "local",
     "availability": "catalog_preview",
-    "about": "High-fidelity multilingual open-weight TTS with native Turkish support, zero-shot voice cloning, and natural prosody optimized for Apple Silicon via mlx-audio.",
+    "about": "High-fidelity multilingual open-weight TTS with zero-shot voice cloning and natural prosody, optimized for Apple Silicon via mlx-audio.",
     "languages": ["en", "tr", "zh", "ja", "ko", "de", "fr", "es", "ru", "pt", "it"],
     "license": "Apache-2.0",
     "specs": {
@@ -18,7 +18,7 @@
       "multi_speaker": false,
       "watermark": "None",
       "homepage": "https://github.com/Blaizzy/mlx-audio",
-      "tags": ["mlx", "turkish", "voice-clone", "multilingual"]
+      "tags": ["mlx", "voice-clone", "multilingual"]
     }
   },
   {
@@ -26,7 +26,7 @@
     "title": "F5-TTS / VoxCPM2 (MLX)",
     "provider_type": "local",
     "availability": "catalog_preview",
-    "about": "Flow-matching zero-shot TTS and voice-design family with strong community MLX ports for Apple Silicon and expressive Turkish narration fine-tunes.",
+    "about": "Flow-matching zero-shot TTS and voice-design family with community MLX ports for Apple Silicon.",
     "languages": ["en", "tr", "zh", "multilingual"],
     "license": "MIT",
     "specs": {
@@ -48,7 +48,7 @@
     "title": "Piper TTS (ONNX)",
     "provider_type": "local",
     "availability": "catalog_preview",
-    "about": "Ultra-lightweight neural TTS running on CPU with dozens of community voices including Turkish (dfki, fahrettin) and tiny disk footprint.",
+    "about": "Ultra-lightweight neural TTS running on CPU with dozens of community voices and a small disk footprint.",
     "languages": ["en", "tr", "de", "es", "fr", "it", "pt", "ru", "30+ languages"],
     "license": "MIT",
     "specs": {
@@ -62,7 +62,7 @@
       "multi_speaker": false,
       "watermark": "None",
       "homepage": "https://github.com/rhasspy/piper",
-      "tags": ["ultra-fast", "cpu", "onnx", "turkish"]
+      "tags": ["ultra-fast", "cpu", "onnx"]
     }
   },
   {
@@ -70,7 +70,7 @@
     "title": "Coqui XTTS-v2",
     "provider_type": "local",
     "availability": "catalog_preview",
-    "about": "Established 17-language voice cloning model including Turkish. Slower than MLX/ONNX newcomers but widely documented for cross-lingual cloning.",
+    "about": "Established 17-language voice cloning model. Slower than MLX/ONNX newcomers but widely documented for cross-lingual cloning.",
     "languages": ["en", "tr", "es", "fr", "de", "it", "pt", "pl", "ru", "nl", "cs", "ar", "zh", "ja", "hu", "ko", "hi"],
     "license": "CPML (non-commercial) / Coqui License",
     "specs": {
@@ -84,7 +84,7 @@
       "multi_speaker": false,
       "watermark": "None",
       "homepage": "https://huggingface.co/coqui/XTTS-v2",
-      "tags": ["voice-clone", "turkish", "legacy"]
+      "tags": ["voice-clone", "legacy"]
     }
   },
   {
@@ -92,7 +92,7 @@
     "title": "ElevenLabs API",
     "provider_type": "cloud",
     "availability": "connector_roadmap",
-    "about": "Commercial cloud TTS with Eleven Multilingual v2 / Flash v2.5, studio voice library, stability/similarity sliders, and professional Turkish support.",
+    "about": "Commercial cloud TTS with Eleven Multilingual v2 / Flash v2.5, a studio voice library and stability and similarity controls.",
     "languages": ["en", "tr", "29+ languages"],
     "license": "ElevenLabs Commercial Terms",
     "auth": {
@@ -112,7 +112,7 @@
       "watermark": "Optional",
       "homepage": "https://elevenlabs.io/",
       "pricing_note": "Character-based subscription",
-      "tags": ["cloud", "turkish", "voice-clone"]
+      "tags": ["cloud", "voice-clone"]
     }
   },
   {
@@ -140,7 +140,7 @@
       "watermark": "SynthID",
       "homepage": "https://cloud.google.com/text-to-speech",
       "pricing_note": "Pay-per-character (Google Cloud billing)",
-      "tags": ["cloud", "gcloud", "turkish", "chirp3"]
+      "tags": ["cloud", "gcloud", "chirp3"]
     }
   },
   {
@@ -168,7 +168,7 @@
       "watermark": "None",
       "homepage": "https://platform.openai.com/docs/guides/text-to-speech",
       "pricing_note": "Token/minute API billing",
-      "tags": ["cloud", "style-prompt", "turkish"]
+      "tags": ["cloud", "style-prompt"]
     }
   }
 ]

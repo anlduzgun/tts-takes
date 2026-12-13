@@ -1,8 +1,9 @@
 /**
  * Singleton Studio Web Audio playback engine.
  *
- * - Single tracks play through an HTMLAudioElement routed into a MediaElementSource
+ * - Single tracks at 1× play through an HTMLAudioElement routed into a MediaElementSource
  *   with BS.1770 LUFS level-matching (peak ceiling -1 dBTP).
+ * - Other speeds use locally stretched buffers. Transport time stays in source seconds.
  * - A/B compare decodes both slots into AudioBuffers and runs two
  *   AudioBufferSourceNodes in parallel through per-slot GainNodes, so switching
  *   slots is a gapless 8 ms crossfade.
@@ -11,6 +12,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import type { ActiveTrack } from '@/types'
+import { renderTempo } from './tempo.ts'
 
 export interface AudioSnapshot {
   track: ActiveTrack | null
@@ -37,6 +39,8 @@ type Slot = 'A' | 'B'
 const FADE = 0.008
 const QUEUE_GAP_MS = 320
 const BUFFER_CACHE_MAX = 12
+const BUFFER_CACHE_BYTES = 96 * 1024 * 1024
+const MAX_TEMPO_SECONDS = 180
 const MIN_LOOP = 0.05
 
 interface GainInfo {
@@ -74,7 +78,8 @@ interface Gen {
 
 interface SlotBuffers {
   A: { url: string; buf: AudioBuffer }
-  B: { url: string; buf: AudioBuffer }
+  B: { url: string; buf: AudioBuffer } | null
+  rate: number
 }
 
 interface LoadOpts {
@@ -84,6 +89,7 @@ interface LoadOpts {
   slot?: Slot | null
   autoplay?: boolean
   keepLoop?: boolean
+  native?: boolean
   loop?: Partial<AudioSnapshot>
 }
 
@@ -99,6 +105,7 @@ class StudioAudioEngine {
   private bufs: SlotBuffers | null = null
   private gen: Gen | null = null
   private bufPos = 0
+  private renderRequest = 0
 
   private bufferCache = new Map<string, AudioBuffer>()
   private pending = new Map<string, Promise<AudioBuffer | null>>()
@@ -132,6 +139,7 @@ class StudioAudioEngine {
   constructor() {
     this.audio = new Audio()
     this.audio.preload = 'auto'
+    this.audio.preservesPitch = true
     this.audio.crossOrigin = 'anonymous'
 
     this.audio.addEventListener('loadedmetadata', () => {
@@ -141,17 +149,17 @@ class StudioAudioEngine {
         this.audio.currentTime = t
         this.pendingSeek = null
       }
-      if (this.mode !== 'element') return
+      if (this.mode !== 'element' || !this.state.track) return
       this.patch({ duration: Number.isFinite(this.audio.duration) ? this.audio.duration : this.state.track?.dur || 0 })
       this.emitTime()
     })
     this.audio.addEventListener('play', () => {
-      if (this.mode !== 'element') return
+      if (this.mode !== 'element' || this.audio.paused || !this.state.track) return
       this.patch({ playing: true })
       this.startTick()
     })
     this.audio.addEventListener('pause', () => {
-      if (this.mode !== 'element') return
+      if (this.mode !== 'element' || !this.audio.paused) return
       this.patch({ playing: false })
       this.stopTick()
       this.emitTime()
@@ -165,23 +173,29 @@ class StudioAudioEngine {
         void this.audio.play().catch(() => {})
         return
       }
-      this.stopTick()
-      if (s.queue.length > 0 && s.queueIndex + 1 < s.queue.length) {
-        const nextIdx = s.queueIndex + 1
-        this.patch({ playing: false })
-        this.emitTime()
-        this.queueTimer = window.setTimeout(() => {
-          this.queueTimer = null
-          const next = this.state.queue[nextIdx]
-          if (next) this.loadAndPlay(next, { keepQueue: true, queueIndex: nextIdx })
-        }, QUEUE_GAP_MS)
-      } else {
-        this.audio.currentTime = 0
-        this.lastTickT = 0
-        this.patch({ playing: false, queue: [], queueIndex: -1 })
-        this.emitTime()
-      }
+      this.finishTrack()
     })
+  }
+
+  private finishTrack() {
+    this.stopTick()
+    const { queue, queueIndex } = this.state
+    if (queue.length > 0 && queueIndex + 1 < queue.length) {
+      const nextIdx = queueIndex + 1
+      this.patch({ playing: false })
+      this.emitTime()
+      this.queueTimer = window.setTimeout(() => {
+        this.queueTimer = null
+        const next = this.state.queue[nextIdx]
+        if (next) this.loadAndPlay(next, { keepQueue: true, queueIndex: nextIdx })
+      }, QUEUE_GAP_MS)
+    } else {
+      if (this.mode === 'element') this.audio.currentTime = 0
+      else this.bufPos = 0
+      this.lastTickT = 0
+      this.patch({ playing: false, queue: [], queueIndex: -1 })
+      this.emitTime()
+    }
   }
 
   // ---------------------------------------------------------------- store
@@ -214,7 +228,7 @@ class StudioAudioEngine {
   getTime = (): number => {
     if (this.mode === 'buffer') {
       if (this.gen && this.state.playing && this.ctx) {
-        const slot = this.state.activeSlot ?? 'A'
+        const slot = this.sourceSlot()
         return Math.max(0, Math.min(this.genPos(this.gen, slot), this.state.duration || Infinity))
       }
       return this.bufPos
@@ -280,7 +294,15 @@ class StudioAudioEngine {
     return slot === 'A' ? this.state.slotA : this.state.slotB
   }
 
+  // A solo buffer uses source A even when the take is pinned as B.
+  private sourceSlot(): Slot {
+    return this.bufs?.B ? this.state.activeSlot ?? 'A' : 'A'
+  }
+
   private slotLevel(slot: Slot, active: Slot | null): number {
+    if (!this.bufs?.B) {
+      return slot === 'A' ? computeGain(this.state.track, this.state.targetLufs, this.state.levelMatched) : 0
+    }
     if (slot !== active) return 0
     return computeGain(this.slotTrack(slot), this.state.targetLufs, this.state.levelMatched)
   }
@@ -301,87 +323,95 @@ class StudioAudioEngine {
   private putCache(url: string, buf: AudioBuffer) {
     this.bufferCache.delete(url)
     this.bufferCache.set(url, buf)
-    const keep = new Set([this.state.slotA?.url, this.state.slotB?.url])
-    for (const key of this.bufferCache.keys()) {
-      if (this.bufferCache.size <= BUFFER_CACHE_MAX) break
-      if (!keep.has(key)) this.bufferCache.delete(key)
+    const bytes = (b: AudioBuffer) => b.length * b.numberOfChannels * Float32Array.BYTES_PER_ELEMENT
+    let size = 0
+    for (const b of this.bufferCache.values()) size += bytes(b)
+    for (const [key, b] of this.bufferCache) {
+      if (this.bufferCache.size <= BUFFER_CACHE_MAX && size <= BUFFER_CACHE_BYTES) break
+      this.bufferCache.delete(key)
+      size -= bytes(b)
     }
   }
 
-  private loadBuffer(url: string): Promise<AudioBuffer | null> {
-    const hit = this.bufferCache.get(url)
+  private bufferKey(url: string, rate: number) {
+    return rate === 1 ? url : rate + '@' + url
+  }
+
+  private loadBuffer(url: string, rate: number): Promise<AudioBuffer | null> {
+    const key = this.bufferKey(url, rate)
+    const hit = this.cached(key)
     if (hit) {
-      this.putCache(url, hit) // LRU touch
+      this.putCache(key, hit)
       return Promise.resolve(hit)
     }
-    const inflight = this.pending.get(url)
+    const inflight = this.pending.get(key)
     if (inflight) return inflight
     const ctx = this.ensureCtx(false)
     if (!ctx) return Promise.resolve(null)
-    const p = fetch(url)
-      .then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`)
-        return r.arrayBuffer()
-      })
-      .then((ab) => ctx.decodeAudioData(ab))
+    const decode = async () => {
+      if (rate === 1) {
+        const response = await fetch(url)
+        if (!response.ok) return null
+        return ctx.decodeAudioData(await response.arrayBuffer())
+      }
+      const raw = await this.loadBuffer(url, 1)
+      if (!raw || raw.duration > MAX_TEMPO_SECONDS) return null
+      return renderTempo(ctx, raw, rate)
+    }
+    const p = decode()
       .then((buf) => {
-        this.putCache(url, buf)
+        if (buf) this.putCache(key, buf)
         return buf
       })
       .catch(() => null)
-      .finally(() => {
-        this.pending.delete(url)
-      })
-    this.pending.set(url, p)
+      .finally(() => this.pending.delete(key))
+    this.pending.set(key, p)
     return p
   }
 
   private currentSlotBuffers(): SlotBuffers | null {
-    const a = this.state.slotA
-    const b = this.state.slotB
+    const { slotA: a, slotB: b, playbackRate: rate } = this.state
     if (!a || !b) return null
-    const ba = this.cached(a.url)
-    const bb = this.cached(b.url)
+    const ba = this.cached(this.bufferKey(a.url, rate))
+    const bb = this.cached(this.bufferKey(b.url, rate))
     if (!ba || !bb) return null
-    return { A: { url: a.url, buf: ba }, B: { url: b.url, buf: bb } }
+    return { A: { url: a.url, buf: ba }, B: { url: b.url, buf: bb }, rate }
   }
 
   private bufsMatchSlots(): boolean {
     const b = this.bufs
-    return Boolean(b && this.state.slotA?.url === b.A.url && this.state.slotB?.url === b.B.url)
+    return Boolean(b?.B && b.rate === this.state.playbackRate &&
+      this.state.slotA?.url === b.A.url && this.state.slotB?.url === b.B.url)
   }
 
-  private ensureBuffers() {
-    const a = this.state.slotA
-    const b = this.state.slotB
-    if (!a || !b) return
-    void Promise.all([this.loadBuffer(a.url), this.loadBuffer(b.url)]).then(([ba, bb]) => {
-      if (!ba || !bb) return // decode failed → keep element fallback
-      if (this.state.slotA?.url !== a.url || this.state.slotB?.url !== b.url) return
-      this.syncBuffers()
-    })
-  }
-
-  /** Called when both slot buffers are decoded: adopt them (enter or refresh buffer mode). */
-  private syncBuffers() {
-    const next = this.currentSlotBuffers()
-    if (!next) return
-    if (this.mode === 'buffer') {
-      if (this.bufsMatchSlots()) return
-      const t = this.getTime()
-      const playing = this.state.playing
-      this.fadeOutGen()
-      this.bufs = next
-      const slot = this.state.activeSlot ?? 'A'
-      this.patch({ duration: next[slot].buf.duration })
-      this.bufPos = t
-      if (playing) this.startGen(slot, t)
+  private async preparePlayback() {
+    const request = ++this.renderRequest
+    const { track, slotA, slotB, playbackRate: rate, queue } = this.state
+    if (!track) return
+    const slot = this.slotOf(track)
+    const pair = slot && slotA && slotB && !queue.length
+    if (!pair && rate === 1 && this.mode === 'element') return
+    const [first, second] = await Promise.all([
+      this.loadBuffer(pair ? slotA.url : track.url, rate),
+      pair ? this.loadBuffer(slotB.url, rate) : null,
+    ])
+    // Use the latest position and pause state. Never revive an old take or speed.
+    if (request !== this.renderRequest || this.queueTimer !== null) return
+    const t = this.getTime()
+    const play = this.mode === 'element' ? !this.audio.paused : this.state.playing
+    if (pair && first && second) {
+      this.enterBuffer(slot, t, play, {}, {
+        A: { url: slotA.url, buf: first }, B: { url: slotB.url, buf: second }, rate,
+      })
       return
     }
-    const slot = this.slotOf(this.state.track)
-    if (!slot) return
-    const wantPlay = !this.audio.paused
-    this.enterBuffer(slot, this.getTime(), wantPlay)
+    const single = pair && slot === 'B' ? second : first
+    if (single) {
+      this.enterBuffer('A', t, play, {}, { A: { url: track.url, buf: single }, B: null, rate })
+      return
+    }
+    // Streaming fallback for unsupported formats, long recordings or unavailable workers.
+    this.loadAndPlay(track, { seek: t, autoplay: play, keepLoop: true, keepQueue: true, native: true })
   }
 
   // ---------------------------------------------------------------- buffer mode
@@ -392,7 +422,9 @@ class StudioAudioEngine {
   }
 
   private bufDur(slot: Slot): number {
-    return this.bufs ? this.bufs[slot].buf.duration : 0
+    const source = this.bufs?.[slot]
+    if (!source || !this.bufs) return 0
+    return this.cached(source.url)?.duration ?? source.buf.duration * this.bufs.rate
   }
 
   private alignTime(t: number, fromDur: number, toDur: number): number {
@@ -407,31 +439,46 @@ class StudioAudioEngine {
     const bufs = this.bufs
     if (!ctx || !bufs) return
     const now = ctx.currentTime
-    const rate = this.state.playbackRate
-    const activeDur = bufs[active].buf.duration
+    const rate = bufs.rate
+    const activeDur = this.bufDur(active)
     const other: Slot = active === 'A' ? 'B' : 'A'
     const off: Record<Slot, number> = { A: 0, B: 0 }
     off[active] = pos
-    off[other] = this.alignTime(pos, activeDur, bufs[other].buf.duration)
+    off[other] = this.alignTime(pos, activeDur, this.bufDur(other))
     const mk = (slot: Slot) => {
       const g = ctx.createGain()
       g.gain.setValueAtTime(0, now)
       g.gain.linearRampToValueAtTime(this.slotLevel(slot, active), now + FADE)
       g.connect(ctx.destination)
-      const buf = bufs[slot].buf
+      const buf = bufs[slot]?.buf
       let src: AudioBufferSourceNode | null = null
-      if (off[slot] < buf.duration - 0.001) {
+      if (buf && off[slot] / rate < buf.duration - 0.001) {
         src = ctx.createBufferSource()
         src.buffer = buf
-        src.playbackRate.value = rate
         src.connect(g)
-        src.start(now, off[slot])
+        // Animation frames can stop in a background tab. Keep Play All moving.
+        if (!bufs.B) src.onended = () => {
+          if (this.gen?.src.A !== src) return
+          this.endBufferPlayback()
+        }
+        src.start(now, off[slot] / rate)
       }
       return { g, src }
     }
     const a = mk('A')
     const b = mk('B')
     this.gen = { src: { A: a.src, B: b.src }, gain: { A: a.g, B: b.g }, off, anchor: now, rate }
+  }
+
+  private endBufferPlayback() {
+    const { loopEnabled, loopStart, duration } = this.state
+    if (loopEnabled && loopStart !== null) {
+      this.seek(loopStart)
+      return
+    }
+    this.fadeOutGen()
+    this.bufPos = duration
+    this.finishTrack()
   }
 
   private fadeOutGen() {
@@ -462,10 +509,15 @@ class StudioAudioEngine {
     }
   }
 
-  private enterBuffer(slot: Slot, pos: number, play: boolean, extra: Partial<AudioSnapshot> = {}) {
-    const bufs = this.currentSlotBuffers()
-    const track = this.slotTrack(slot)
-    if (!bufs || !track) return false
+  private enterBuffer(
+    slot: Slot, pos: number, play: boolean, extra: Partial<AudioSnapshot> = {},
+    bufs = this.currentSlotBuffers(),
+  ) {
+    if (!bufs) return false
+    const single = !bufs.B
+    const track = single ? this.state.track : this.slotTrack(slot)
+    if (!track) return false
+    this.renderRequest++
     this.clearQueueTimer()
     if (this.mode === 'element') {
       this.mode = 'buffer'
@@ -487,7 +539,7 @@ class StudioAudioEngine {
     }
     this.fadeOutGen()
     this.bufs = bufs
-    const dur = bufs[slot].buf.duration
+    const dur = this.bufDur(slot)
     const t = Math.max(0, Math.min(pos, dur))
     this.bufPos = t
     this.lastTickT = t
@@ -496,11 +548,11 @@ class StudioAudioEngine {
       ...(trackChanged && !('loopStart' in extra) ? { loopStart: null, loopEnd: null, loopEnabled: false } : {}),
       ...extra,
       track,
-      activeSlot: slot,
+      activeSlot: single ? this.slotOf(track) : slot,
       duration: dur,
       playing: play,
-      queue: [],
-      queueIndex: -1,
+      queue: single ? this.state.queue : [],
+      queueIndex: single ? this.state.queueIndex : -1,
     })
     if (play) {
       this.startGen(slot, t)
@@ -580,16 +632,14 @@ class StudioAudioEngine {
       const running = this.mode === 'buffer' ? s.playing : !this.audio.paused
       if (!running) return
       let t = this.getTime()
-      if (s.loopEnabled && s.loopStart !== null && s.loopEnd !== null && this.lastTickT < s.loopEnd && t >= s.loopEnd) {
+      if (s.loopEnabled && s.loopStart !== null && s.loopEnd !== null &&
+        this.lastTickT < s.loopEnd && t >= Math.min(s.loopEnd, s.duration || Infinity)) {
         this.seek(s.loopStart)
         t = s.loopStart
-      } else if (this.mode === 'buffer' && s.duration > 0 && t >= s.duration - 0.002) {
-        this.fadeOutGen()
-        this.bufPos = 0
-        this.lastTickT = 0
-        this.patch({ playing: false })
-        this.emitTime()
-        return
+      } else if (this.mode === 'buffer' && s.duration > 0 && t >= s.duration) {
+        this.endBufferPlayback()
+        if (!this.state.playing) return
+        t = this.getTime()
       }
       this.lastTickT = t
       for (const cb of this.timeListeners) cb(t)
@@ -612,30 +662,20 @@ class StudioAudioEngine {
     }
   }
 
-  // ---------------------------------------------------------------- element mode
+  // ---------------------------------------------------------------- track loading
 
   private loadAndPlay(track: ActiveTrack, opts: LoadOpts = {}) {
     const autoplay = opts.autoplay ?? true
     this.clearQueueTimer()
     this.exitBuffer()
-    this.elementToken++
-    this.ensureCtx(autoplay)
+    const token = ++this.elementToken
+    this.renderRequest++
+    const ctx = this.ensureCtx(autoplay)
+    const rate = this.state.playbackRate
+    const stretch = rate !== 1 && !opts.native && ctx && typeof Worker !== 'undefined' &&
+      (track.dur || 0) <= MAX_TEMPO_SECONDS
     const sameSrc = this.elementUrl === track.url
-    if (!sameSrc) {
-      this.audio.src = track.url
-      this.audio.load()
-      this.elementUrl = track.url
-    }
-    this.audio.defaultPlaybackRate = this.state.playbackRate
-    this.audio.playbackRate = this.state.playbackRate
-    const nextSlot =
-      opts.slot !== undefined
-        ? opts.slot
-        : this.state.slotA?.id === track.id
-          ? 'A'
-          : this.state.slotB?.id === track.id
-            ? 'B'
-            : null
+    const nextSlot = opts.slot !== undefined ? opts.slot : this.slotOf(track)
     const trackChanged = this.state.track?.id !== track.id
     const knownDur = sameSrc && Number.isFinite(this.audio.duration) ? this.audio.duration : 0
     this.patch({
@@ -647,8 +687,27 @@ class StudioAudioEngine {
       queue: opts.keepQueue ? this.state.queue : [],
       queueIndex: opts.keepQueue ? (opts.queueIndex ?? this.state.queueIndex) : -1,
     })
-    this.applyGain()
     const target = Math.max(0, opts.seek ?? 0)
+    if (stretch) {
+      // Wait for the first rendered samples instead of switching algorithms mid-word.
+      this.mode = 'buffer'
+      this.audio.pause()
+      this.pendingSeek = null
+      this.stopTick()
+      this.bufPos = target
+      this.patch({ playing: autoplay })
+      this.emitTime()
+      void this.preparePlayback()
+      return
+    }
+    if (!sameSrc) {
+      this.audio.src = track.url
+      this.audio.load()
+      this.elementUrl = track.url
+    }
+    this.audio.defaultPlaybackRate = rate
+    this.audio.playbackRate = rate
+    this.applyGain()
     if (this.audio.readyState >= 1 && sameSrc) {
       const d = this.audio.duration
       this.audio.currentTime = Number.isFinite(d) ? Math.min(target, Math.max(0, d - 0.05)) : target
@@ -659,7 +718,7 @@ class StudioAudioEngine {
     this.lastTickT = target
     if (autoplay) {
       void this.audio.play().catch(() => {
-        this.patch({ playing: false })
+        if (token === this.elementToken && this.mode === 'element') this.patch({ playing: false })
       })
     } else if (!this.audio.paused) {
       this.audio.pause()
@@ -667,6 +726,7 @@ class StudioAudioEngine {
       this.patch({ playing: false })
     }
     this.emitTime()
+    if (!opts.native && rate === 1) void this.preparePlayback()
   }
 
   // ---------------------------------------------------------------- public API
@@ -677,14 +737,17 @@ class StudioAudioEngine {
       return
     }
     const slot = this.slotOf(track)
+    if (!slot && (track.blind || (this.state.slotA && this.state.slotB))) {
+      this.patch({ slotA: null, slotB: null, activeSlot: null })
+    }
     if (slot && this.enterBuffer(slot, seekSeconds ?? 0, true)) return
     this.loadAndPlay(track, { seek: seekSeconds })
-    if (slot) this.ensureBuffers()
   }
 
   playQueue = (tracks: ActiveTrack[]) => {
     if (!tracks.length) return
-    this.patch({ queue: tracks, queueIndex: 0 })
+    this.patch({ queue: tracks, queueIndex: 0, slotA: null, slotB: null, activeSlot: null })
+    this.clearLoop()
     this.loadAndPlay(tracks[0], { keepQueue: true, queueIndex: 0 })
   }
 
@@ -698,8 +761,9 @@ class StudioAudioEngine {
         this.patch({ playing: false })
         this.emitTime()
       } else {
-        const slot = this.state.activeSlot ?? 'A'
+        const slot = this.sourceSlot()
         if (this.bufPos >= this.state.duration - 0.01) this.bufPos = 0
+        this.clearQueueTimer()
         this.startGen(slot, this.bufPos)
         this.patch({ playing: true })
         this.startTick()
@@ -737,11 +801,10 @@ class StudioAudioEngine {
     const t = dur > 0 ? Math.max(0, Math.min(seconds, dur)) : Math.max(0, seconds)
     this.lastTickT = t
     if (this.mode === 'buffer') {
+      this.bufPos = t
       if (this.state.playing) {
         this.fadeOutGen()
-        this.startGen(this.state.activeSlot ?? 'A', t)
-      } else {
-        this.bufPos = t
+        this.startGen(this.sourceSlot(), t)
       }
     } else if (this.audio.readyState >= 1) {
       this.audio.currentTime = t
@@ -767,39 +830,56 @@ class StudioAudioEngine {
   }
 
   setPlaybackRate = (rate: number) => {
-    this.audio.defaultPlaybackRate = rate
-    this.audio.playbackRate = rate
-    const gen = this.gen
-    if (gen && this.ctx) {
-      const now = this.ctx.currentTime
-      gen.off = { A: this.genPos(gen, 'A'), B: this.genPos(gen, 'B') }
-      gen.anchor = now
-      gen.rate = rate
-      for (const slot of ['A', 'B'] as const) {
-        const src = gen.src[slot]
-        if (src) src.playbackRate.setValueAtTime(rate, now)
+    if (!Number.isFinite(rate) || rate < 0.5 || rate > 2 || rate === this.state.playbackRate) return
+    this.patch({ playbackRate: rate })
+    if (this.mode === 'element' && (!this.ctx || typeof Worker === 'undefined' ||
+      this.state.duration > MAX_TEMPO_SECONDS || rate === 1)) {
+      this.audio.defaultPlaybackRate = rate
+      this.audio.playbackRate = rate
+      if (rate !== 1) {
+        this.renderRequest++
+        return
       }
     }
-    this.patch({ playbackRate: rate })
+    void this.preparePlayback()
+  }
+
+  reset = () => {
+    this.renderRequest++
+    this.stop()
+    this.exitBuffer()
+    this.audio.pause()
+    this.clearLoop()
+    this.patch({ track: null, duration: 0, slotA: null, slotB: null, activeSlot: null })
+  }
+
+  clearComparison = () => {
+    const { track, playing } = this.state
+    const t = this.getTime()
+    this.patch({ slotA: null, slotB: null, activeSlot: null })
+    if (this.bufs?.B && track) {
+      this.loadAndPlay(track, { seek: t, autoplay: playing, keepLoop: true })
+    } else if (track && !this.bufs) {
+      void this.preparePlayback()
+    }
   }
 
   setSlot = (slot: Slot, track: ActiveTrack) => {
-    const prev = this.slotTrack(slot)
-    this.patch(slot === 'A' ? { slotA: track } : { slotB: track })
-    if (this.mode === 'buffer' && !(prev?.id === track.id && prev.url === track.url)) {
-      if (this.state.activeSlot === slot) {
-        // The playing slot was replaced: keep playing the old track on the element path.
-        const cur = this.state.track
-        const t = this.getTime()
-        const playing = this.state.playing
-        if (cur) this.loadAndPlay(cur, { seek: t, autoplay: playing, keepLoop: true, slot: null })
-      }
-      // Inactive slot replaced: keep buffer playback; syncBuffers swaps buffers once decoded.
-    } else if (this.mode === 'element') {
-      const active = this.slotOf(this.state.track)
-      if (active !== this.state.activeSlot) this.patch({ activeSlot: active })
+    const remove = this.slotTrack(slot)?.id === track.id
+    const other = this.slotTrack(slot === 'A' ? 'B' : 'A')
+    const keep = other?.url === track.url ? null : other
+    const next = remove ? null : track
+    const slotA = slot === 'A' ? next : keep
+    const slotB = slot === 'B' ? next : keep
+    if (!slotA || !slotB) {
+      this.clearComparison()
+      this.patch({ slotA, slotB })
+      this.patch({ activeSlot: this.slotOf(this.state.track) })
+      return
     }
-    this.ensureBuffers()
+    // Completing a pair starts comparison. Unrelated playback never donates a loop.
+    this.patch({ slotA, slotB })
+    this.switchTo(this.slotOf(this.state.track) === 'A' && this.state.playing ? 'B' : 'A', { forcePlay: true })
   }
 
   /** Switch to `slot` from the current position (keeps play state if current track is a slot). */
@@ -817,32 +897,16 @@ class StudioAudioEngine {
     const t = cur ? this.getTime() : 0
     const fromDur = cur ? this.state.duration || cur.dur || 0 : 0
     const toDur = this.durOf(target)
-    const pos = cur && cur.id !== target.id ? this.alignTime(t, fromDur, toDur) : t
-    const loop = cur && cur.id !== target.id ? this.mappedLoop(fromDur, toDur) : {}
+    const pos = curIsSlot ? this.alignTime(t, fromDur, toDur) : 0
+    const loop = curIsSlot ? this.mappedLoop(fromDur, toDur) : { loopStart: null, loopEnd: null, loopEnabled: false }
     const play = opts.forcePlay || playing || !curIsSlot
     if (this.enterBuffer(slot, pos, play, loop)) return
     this.loadAndPlay(target, { seek: pos, slot, autoplay: play, keepLoop: true, loop })
-    this.ensureBuffers()
-  }
-
-  compareAB = (trackA: ActiveTrack, trackB: ActiveTrack) => {
-    const cur = this.state.track
-    const useB = cur?.id === trackA.id && this.state.playing
-    const wasPlaying = this.state.playing
-    this.patch({ slotA: trackA, slotB: trackB })
-    if (!wasPlaying && this.mode === 'buffer') this.bufPos = 0
-    else if (!wasPlaying && this.mode === 'element') this.seekElementSilently(0)
-    this.switchTo(useB ? 'B' : 'A', { forcePlay: true })
-  }
-
-  private seekElementSilently(t: number) {
-    if (this.audio.readyState >= 1) this.audio.currentTime = t
-    else this.pendingSeek = t > 0 ? t : null
   }
 
   compareWithCurrent = (track: ActiveTrack) => {
     const cur = this.state.track
-    if (cur && cur.id !== track.id) {
+    if (cur && !cur.blind && !track.blind && cur.id !== track.id && cur.url !== track.url) {
       this.patch({ slotA: cur, slotB: track, activeSlot: 'A' })
       this.switchTo('B', { forcePlay: true })
       return
@@ -851,7 +915,7 @@ class StudioAudioEngine {
   }
 
   toggleAB = () => {
-    if (!this.state.slotA || !this.state.slotB) return
+    if (!this.state.slotA || !this.state.slotB || !this.state.activeSlot) return
     this.selectSlot(this.state.activeSlot === 'B' ? 'A' : 'B')
   }
 
@@ -863,10 +927,30 @@ class StudioAudioEngine {
 
   setAlignByPercent = (on: boolean) => {
     this.patch({ alignByPercent: on })
-    if (this.mode === 'buffer' && this.state.playing && this.bufs && this.bufDur('A') !== this.bufDur('B')) {
+    if (this.mode === 'buffer' && this.state.playing && this.bufs?.B && this.bufDur('A') !== this.bufDur('B')) {
       const t = this.getTime()
       this.fadeOutGen()
-      this.startGen(this.state.activeSlot ?? 'A', t)
+      this.startGen(this.sourceSlot(), t)
+    }
+  }
+
+  selectRange = (track: ActiveTrack, start: number, end: number) => {
+    if (this.state.track?.id !== track.id || this.state.queue.length) this.play(track, start)
+    else {
+      this.seek(start)
+      if (!this.state.playing) this.togglePlayPause()
+    }
+    this.setLoop(start, end)
+  }
+
+  updateTracks = (update: (track: ActiveTrack) => ActiveTrack) => {
+    const s = this.state
+    const track = s.track && update(s.track)
+    const slotA = s.slotA && update(s.slotA)
+    const slotB = s.slotB && update(s.slotB)
+    const queue = s.queue.map(update)
+    if (track !== s.track || slotA !== s.slotA || slotB !== s.slotB || queue.some((item, i) => item !== s.queue[i])) {
+      this.patch({ track, slotA, slotB, queue })
     }
   }
 

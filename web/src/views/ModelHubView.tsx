@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useMemo, useState } from 'react'
 import {
   CheckCircle2,
   Cloud,
@@ -17,11 +17,10 @@ import {
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { audioEngine } from '@/lib/audioEngine'
-import { onApp } from '@/lib/appEvents'
 import type { HubEngine, Job } from '@/types'
 import { EngineControls } from '@/components/EngineControls'
 import { Badge, Button, Input, Modal, ProgressBar, SectionLabel, Textarea, cn } from '@/components/ui'
-import { GEMINI_KEY_INPUT_ID, ProviderKeyForm, focusGeminiKeyInput } from '@/components/shell/ProviderKeyForm'
+import { ProviderKeyForm } from '@/components/shell/ProviderKeyForm'
 import { isEngineReady, missingWeightsText, useEngineSetup } from '@/components/shell/engineSetup'
 
 interface Props {
@@ -31,8 +30,27 @@ interface Props {
   onToast: (msg: string, tone?: 'ok' | 'err') => void
 }
 
-type Filter = 'all' | 'local' | 'cloud' | 'turkish' | 'cloning' | 'style'
+type Filter = 'all' | 'local' | 'cloud' | 'cloning' | 'style'
 type TestResult = { ok: boolean; models: string[]; error?: string }
+
+const languageNames = new Intl.DisplayNames(['en'], { type: 'language' })
+
+function languageList(engine: HubEngine) {
+  return engine.languages.map((code) => {
+    try {
+      return languageNames.of(code) || code
+    } catch {
+      return code // Catalog entries can also describe coverage, e.g. "30+ languages".
+    }
+  }).sort()
+}
+
+function languageSummary(engine: HubEngine) {
+  const languages = languageList(engine)
+  return languages.length <= 2
+    ? languages.join(', ')
+    : languages.find((name) => name.includes('languages')) || 'Multilingual'
+}
 
 const ENGINE_JOB_KINDS = new Set(['engine_install', 'engine_download', 'engine_update'])
 
@@ -61,11 +79,10 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
     return engines.filter((e) => {
       if (filter === 'local' && e.provider_type !== 'local') return false
       if (filter === 'cloud' && e.provider_type !== 'cloud') return false
-      if (filter === 'turkish' && (!e.specs?.turkish || e.specs.turkish === 'none')) return false
       if (filter === 'cloning' && !e.specs?.cloning) return false
       if (filter === 'style' && !e.specs?.style_prompt) return false
       if (q) {
-        const hay = `${e.name} ${e.title} ${e.about} ${(e.specs?.tags || []).join(' ')} ${e.languages.join(' ')}`.toLowerCase()
+        const hay = `${e.name} ${e.title} ${e.about} ${(e.specs?.tags || []).join(' ')} ${e.languages.join(' ')} ${languageList(e).join(' ')}`.toLowerCase()
         if (!hay.includes(q)) return false
       }
       return true
@@ -77,19 +94,15 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
   const catalog = useMemo(() => filtered.filter((e) => !e.runnable), [filtered])
   const runningCount = useMemo(() => engines.filter((e) => e.running).length, [engines])
 
-  const focusGemini = useCallback(() => {
+  const focusProvider = (name: string) => {
     setViewMode('sections')
-    setFilter('all')
-    setSearch('')
-    setKeyFormOpen((p) => ({ ...p, 'gemini-tts': true }))
-    window.setTimeout(() => {
-      if (!focusGeminiKeyInput()) {
-        document.getElementById('hub-card-gemini-tts')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      }
-    }, 60)
-  }, [])
-
-  useEffect(() => onApp('tts:focus-gemini-key', focusGemini), [focusGemini])
+    setKeyFormOpen((prev) => ({ ...prev, [name]: true }))
+    requestAnimationFrame(() => {
+      const card = document.getElementById(`hub-card-${name}`)
+      card?.scrollIntoView({ block: 'center' })
+      card?.querySelector('input')?.focus({ preventScroll: true })
+    })
+  }
 
   const activeJobFor = (engineName: string) =>
     jobs.find(
@@ -164,9 +177,9 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
       eng.specs?.params,
       eng.specs?.disk_size,
       eng.voices.length > 0 ? `${eng.voices.length} voices` : eng.specs?.cloning ? 'zero-shot clone' : null,
-      eng.languages.length ? eng.languages.slice(0, 4).join(' ') + (eng.languages.length > 4 ? ` +${eng.languages.length - 4}` : '') : null,
+      languageSummary(eng),
     ].filter(Boolean)
-    return <div className="text-[11px] font-mono tabular-nums text-[var(--fg-faint)] truncate">{bits.join(' · ')}</div>
+    return <div title={languageList(eng).join(', ')} className="text-[11px] font-mono tabular-nums text-[var(--fg-muted)] truncate">{bits.join(' · ')}</div>
   }
 
   const titleRow = (eng: HubEngine, extra?: React.ReactNode) => {
@@ -257,7 +270,6 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
         {isCloud && keyFormOpen[eng.name] && (
           <ProviderKeyForm
             engine={eng}
-            inputId={eng.name === 'gemini-tts' ? GEMINI_KEY_INPUT_ID : undefined}
             onSaved={() => {
               setKeyFormOpen((p) => ({ ...p, [eng.name]: false }))
               onRefresh()
@@ -370,7 +382,6 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
         {isCloud ? (
           <ProviderKeyForm
             engine={eng}
-            inputId={eng.name === 'gemini-tts' ? GEMINI_KEY_INPUT_ID : undefined}
             onSaved={() => {
               onRefresh()
               void handleTestProvider(eng)
@@ -436,7 +447,7 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
 
   const statusCell = (e: HubEngine) => {
     if (!e.runnable) {
-      return <span className="text-[11px] text-[var(--fg-faint)]">{e.availability === 'connector_roadmap' ? 'Connector slot' : 'Preview'}</span>
+      return <span className="text-[11px] text-[var(--fg-faint)]">{e.availability === 'connector_roadmap' ? 'Planned' : 'Preview'}</span>
     }
     if (isEngineReady(e)) {
       return (
@@ -447,7 +458,7 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
     }
     if (e.provider_type === 'cloud') {
       return (
-        <Button size="xs" variant="primary" onClick={focusGemini}>
+        <Button size="xs" variant="primary" onClick={() => focusProvider(e.name)}>
           Connect Key
         </Button>
       )
@@ -508,16 +519,11 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
                 {e.specs?.disk_size || '—'}
                 {e.specs?.ram_min_gb ? ` · ${e.specs.ram_min_gb} GB RAM` : ''}
               </td>
-              <td className="py-2 px-3 font-mono text-[11px] text-[var(--fg-muted)] max-w-[200px]" title={e.languages.join(', ')}>
+              <td className="py-2 px-3 font-mono text-[11px] text-[var(--fg-muted)] max-w-[200px]" title={languageList(e).join(', ')}>
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="truncate">
-                    {e.languages.length ? e.languages.slice(0, 4).join(' ') + (e.languages.length > 4 ? ` +${e.languages.length - 4}` : '') : '—'}
+                    {languageSummary(e) || '—'}
                   </span>
-                  {e.specs?.turkish === 'native' && (
-                    <Badge tone="local" className="shrink-0">
-                      TR
-                    </Badge>
-                  )}
                 </div>
               </td>
               <td className="py-2 px-3 text-[11px] text-[var(--fg-muted)] max-w-[140px] truncate" title={e.license}>
@@ -549,7 +555,7 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
         <div>
           <h1 className="text-lg font-semibold text-[var(--fg)] tracking-tight">Model Hub</h1>
           <p className="text-xs text-[var(--fg-muted)] mt-0.5">
-            Local open-source engines run on this Mac; cloud providers need an API key.
+            Run a voice engine on this Mac or connect a cloud provider with an API key.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -587,8 +593,7 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
           {[
             { id: 'all' as const, label: 'All' },
             { id: 'local' as const, label: 'Local' },
-            { id: 'cloud' as const, label: 'Cloud' },
-            { id: 'turkish' as const, label: 'Turkish' },
+            { id: 'cloud' as const, label: 'Cloud & API keys' },
             { id: 'cloning' as const, label: 'Cloning' },
             { id: 'style' as const, label: 'Style prompt' },
           ].map((f) => (

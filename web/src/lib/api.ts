@@ -12,6 +12,8 @@ import type {
   ProjectSummary,
   ProviderAuthStatus,
   ScratchRunResult,
+  ReviewSource,
+  RegionNote,
 } from '@/types'
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
@@ -76,6 +78,11 @@ export const api = {
     }),
   pick: (pid: string, line: string, variant: string | null) =>
     req<{ ok: boolean }>(`/api/projects/${pid}/pick`, { method: 'POST', body: JSON.stringify({ line, variant }) }),
+  changeRegion: ({ projectId, target }: ReviewSource, change: Omit<RegionNote, 'id'> & { id?: string } | { id: string; delete: true }) =>
+    req<{ regions: RegionNote[] }>(`/api/projects/${projectId}/region-note`, {
+      method: 'POST',
+      body: JSON.stringify({ target, ...change }),
+    }),
   note: (pid: string, line: string, variant: string, note: string) =>
     req<{ ok: boolean }>(`/api/projects/${pid}/note`, { method: 'POST', body: JSON.stringify({ line, variant, note }) }),
   hide: (pid: string, line: string, variant: string, hidden: boolean) =>

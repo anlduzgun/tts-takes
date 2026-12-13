@@ -21,6 +21,7 @@ import time
 from . import scriptfile
 from .generate import synth_single
 from .specs import find
+from .store import change_region
 
 SLUG_RE = re.compile(r'[^a-z0-9_-]+')
 
@@ -431,7 +432,7 @@ def fork_output(
     return out_rec
 
 
-def update_output(project, notebook_id, cell_id, output_id, starred=None, hidden=None, note=None):
+def update_output(project, notebook_id, cell_id, output_id, starred=None, hidden=None, note=None, region=None):
     with project.locked():
         nb = get_notebook(project, notebook_id)
         _, cell = _find_cell(nb, cell_id)
@@ -444,7 +445,13 @@ def update_output(project, notebook_id, cell_id, output_id, starred=None, hidden
             out['hidden'] = bool(hidden)
         if note is not None:
             out['note'] = ' '.join(str(note).split())
+        if region is not None:
+            change_region(out, region)
         _write_nb(project, notebook_id, nb)
+        if region is not None:
+            project.store.log(
+                'you', 'region_note', notebook=notebook_id, cell=cell_id, output=output_id, count=len(out['regions'])
+            )
     return out
 
 
@@ -480,6 +487,7 @@ def promote_to_script(project, notebook_id, cell_id, output_id=None, line_id=Non
                 'phonemes': out.get('phonemes'),
                 'emphasis': out.get('emphasis') or {},
                 'by': 'notebook',
+                'regions': out.get('regions', []),
                 'origin': f'promoted from {notebook_id}/{cell_id}',
                 'parent': None,
                 'created': out.get('created') or _now(),

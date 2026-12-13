@@ -13,7 +13,8 @@ const GROUPS: Array<{ title: string; rows: Row[] }> = [
       [['L'], 'Level-Match on/off'],
       [['⇧', 'L'], 'Toggle loop'],
       [['Esc'], 'Clear loop'],
-      [['drag waveform'], 'Set loop region'],
+      [['drag waveform'], 'Select a range and loop it'],
+      [['N'], 'Add a note to the selection'],
     ],
   },
   {

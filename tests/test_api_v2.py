@@ -163,3 +163,66 @@ def test_project_notebook_range_audio_refs_and_export(client, monkeypatch):
     pr = tc.post('/api/presets', json={'name': 'Doc Voice', 'engine': 'gemini-tts', 'settings': {'voice': 'Kore'}}).json()
     assert len(tc.get('/api/presets').json()['presets']) == 1
     assert tc.delete(f'/api/presets/{pr["preset"]["id"]}').status_code == 200
+
+
+def test_timed_feedback_survives_promotion_and_reaches_agents(client):
+    from tts_takes import mcp
+    from tts_takes.project import Project
+
+    tc, tmp = client
+    folder = tmp / 'review'
+    pid = tc.post('/api/projects/create', json={'folder': str(folder), 'title': 'Review', 'template': 'lab'}).json()['id']
+    p = Project(folder / 'tts-takes.toml')
+    source = {
+        'id': 'take1',
+        'label': 'Main',
+        'engine': 'kokoro',
+        'dur': 2,
+        'lufs': -18,
+        'created': 'now',
+        'file': 'audio/_nb_review/c1/take1.wav',
+        'note': 'Good pacing',
+        'text': 'Check this.',
+    }
+    os.makedirs(os.path.dirname(p.file(source['file'])))
+    sf.write(p.file(source['file']), np.zeros(48000), 24000)
+    notebooks.create_notebook(p, 'Review', cells=[{'id': 'c1', 'kind': 'synth', 'text': 'Check this.', 'outputs': [source]}])
+    url = f'/api/projects/{pid}/region-note'
+    target = {'notebook': 'review', 'cell': 'c1', 'output': 'take1'}
+    late = {'target': target, 'start_s': 1.2, 'end_s': 1.6, 'text': 'Softer'}
+    rid = tc.post(url, json=late).json()['regions'][0]['id']
+    early = dict(late, start_s=0, end_s=0.235, text='  Nefes  ')
+    ranges = tc.post(url, json=early).json()['regions']
+    assert [r['text'] for r in ranges] == ['Nefes', 'Softer']
+    for patch in [
+        {'text': ' '},
+        {'start_s': -1},
+        {'end_s': 1.2},
+        {'end_s': 1.21},
+        {'end_s': 2.01},
+        {'delete': True},
+        {'id': 'missing'},
+    ]:
+        assert tc.post(url, json={**late, **patch}).status_code == 400
+    edited = tc.post(url, json=dict(late, id=rid, text='Fade out')).json()['regions']
+    assert edited[1]['id'] == rid
+    assert edited[1]['text'] == 'Fade out'
+    saved = tc.get(f'/api/projects/{pid}/notebooks/review').json()['notebook']['cells'][0]['outputs'][0]
+    assert saved['regions'] == edited and saved['note'] == 'Good pacing'
+    res = notebooks.promote_to_script(p, 'review', 'c1', 'take1')
+    line, take = res['line'], res['take']
+    script = {'line': line, 'variant': take, 'created': 'now'}
+    data = tc.get(f'/api/projects/{pid}').json()
+    assert data['files'][line][take]['regions'] == edited
+    assert tc.post(url, json=dict(early, target=dict(script, created='old'))).status_code == 400
+    assert tc.post(url, json=dict(early, target=dict(script, variant='../take1'))).status_code == 400
+    removed = tc.post(url, json={'target': script, 'id': rid, 'delete': True}).json()
+    assert removed['regions'] == edited[:1]
+    assert 'Nefes' in (folder / 'lines' / f'{line}.md').read_text()
+    p = Project(p.config_path)
+    p.store.rename_take(line, take, 'archived')
+    feedback = mcp.call(p, 'listening_notes', {})['takes']
+    assert len(feedback) == 2
+    assert feedback[0]['take'] == 'archived' and feedback[0]['regions'] == edited[:1]
+    assert feedback[1]['file'] == source['file'] and feedback[1]['regions'] == edited
+    assert feedback[1]['note'] == source['note']

@@ -22,5 +22,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // Keep React cached across edits to the studio UI.
+    rollupOptions: { output: { manualChunks: { react: ['react', 'react-dom/client'] } } },
   },
 })

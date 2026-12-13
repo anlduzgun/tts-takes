@@ -38,7 +38,6 @@ export interface HubEngine {
     disk_size?: string
     ram_min_gb?: number
     speed_note?: string
-    turkish?: 'native' | 'experimental' | 'none'
     cloning?: boolean
     style_prompt?: boolean
     multi_speaker?: boolean
@@ -97,7 +96,20 @@ export interface ScriptLine {
   marks: string[]
 }
 
+export interface RegionNote {
+  id: string
+  start_s: number
+  end_s: number
+  text: string
+}
+
+export interface ReviewSource {
+  projectId: string
+  target: { notebook: string; cell: string; output: string } | { line: string; variant: string; created?: string }
+}
+
 export interface TakeRecord {
+  regions?: RegionNote[]
   file: string
   engine?: string
   provider_type?: 'local' | 'cloud'
@@ -309,6 +321,9 @@ export interface BrowseResult {
 }
 
 export interface ActiveTrack {
+  review?: ReviewSource
+  regions?: RegionNote[]
+  blind?: boolean
   id: string
   title: string
   subtitle?: string

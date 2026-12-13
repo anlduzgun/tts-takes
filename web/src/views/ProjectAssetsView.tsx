@@ -32,7 +32,7 @@ export function ProjectAssetsView({ project, section, presets, onReload, onToast
   // Cast modal
   const [castModal, setCastModal] = useState<{ oldName?: string } | null>(null)
   const [castName, setCastName] = useState('')
-  const [castEngine, setCastEngine] = useState(runnableEngines[0]?.name || 'gemini-tts')
+  const [castEngine, setCastEngine] = useState(runnableEngines[0]?.name || '')
   const [castSettings, setCastSettings] = useState<Record<string, unknown>>(runnableEngines[0]?.defaults || {})
   const [castSeeds, setCastSeeds] = useState('7')
   const [castNote, setCastNote] = useState('')
@@ -85,7 +85,7 @@ export function ProjectAssetsView({ project, section, presets, onReload, onToast
       const eng = runnableEngines[0]
       setCastModal({})
       setCastName('')
-      setCastEngine(eng?.name || 'gemini-tts')
+      setCastEngine(eng?.name || '')
       setCastSettings({ ...(eng?.defaults || {}) })
       setCastSeeds('7')
       setCastNote('')
@@ -256,7 +256,7 @@ export function ProjectAssetsView({ project, section, presets, onReload, onToast
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-medium text-[var(--fg)]">Profile ID (letters, digits, - _ .)</label>
-                <Input placeholder="e.g. gemini-charon" value={castName} onChange={(e) => setCastName(e.target.value)} className="font-mono" />
+                <Input placeholder="e.g. narrator-warm" value={castName} onChange={(e) => setCastName(e.target.value)} className="font-mono" />
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium text-[var(--fg)]">Engine</label>

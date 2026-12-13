@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Eye, EyeOff, Plus, Shuffle, Trash2, Trophy, X } from 'lucide-react'
 import type { ActiveTrack, CompareItem, NotebookCell } from '@/types'
+import { audioEngine } from '@/lib/audioEngine'
 import { Button, cn } from '@/components/ui'
 import { TakeLaneRow } from '@/components/takes/TakeLaneRow'
 
@@ -56,7 +57,12 @@ export function BlindArena({ cell, index, onPatch, onTitleDraft, onTitleCommit, 
   const winner = winnerOf(cell.votes)
   const hidden = blind && !revealed
 
+  const resetCandidate = () => {
+    if (audioEngine.getSnapshot().track?.id.startsWith(`arena:${cell.id}:`)) audioEngine.reset()
+  }
+
   const pickWinner = (id: string) => {
+    resetCandidate()
     onPatch({ votes: { [id]: 1 } })
     setRevealed(true)
   }
@@ -77,6 +83,7 @@ export function BlindArena({ cell, index, onPatch, onTitleDraft, onTitleCommit, 
             size="xs"
             variant={blind ? 'secondary' : 'ghost'}
             onClick={() => {
+              resetCandidate()
               onPatch({ blind: !blind })
               setRevealed(false)
             }}
@@ -86,7 +93,7 @@ export function BlindArena({ cell, index, onPatch, onTitleDraft, onTitleCommit, 
             {blind ? 'Blind' : 'Open'}
           </Button>
           {hidden && items.length > 1 && (
-            <Button size="xs" variant="ghost" onClick={() => setRevealed(true)}>
+            <Button size="xs" variant="ghost" onClick={() => { resetCandidate(); setRevealed(true) }}>
               Reveal
             </Button>
           )}
@@ -95,6 +102,7 @@ export function BlindArena({ cell, index, onPatch, onTitleDraft, onTitleCommit, 
               size="xs"
               variant="ghost"
               onClick={() => {
+                resetCandidate()
                 setSeed(Math.floor(Math.random() * 1e9))
                 setRevealed(false)
               }}
@@ -103,7 +111,7 @@ export function BlindArena({ cell, index, onPatch, onTitleDraft, onTitleCommit, 
               <Shuffle className="w-3 h-3" /> New round
             </Button>
           )}
-          <Button size="xs" variant="ghost" onClick={onPinTake}>
+          <Button size="xs" variant="ghost" onClick={onPinTake} title="Choose a take from this notebook to include in the listening test">
             <Plus className="w-3 h-3" /> Pin take
           </Button>
           {headerExtra}
@@ -123,6 +131,7 @@ export function BlindArena({ cell, index, onPatch, onTitleDraft, onTitleCommit, 
             const letter = String.fromCharCode(65 + i)
             const track: ActiveTrack = {
               id: `arena:${cell.id}:${item.id}`,
+              blind: hidden,
               title: hidden ? `Candidate ${letter}` : item.label,
               subtitle: hidden ? 'Blind candidate' : item.engine,
               engine: hidden ? undefined : item.engine,

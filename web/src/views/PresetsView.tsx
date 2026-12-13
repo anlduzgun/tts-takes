@@ -17,7 +17,7 @@ export function PresetsView({ presets, engines, onRefresh, onToast }: Props) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const [engineName, setEngineName] = useState(runnable[0]?.name || 'gemini-tts')
+  const [engineName, setEngineName] = useState(runnable[0]?.name || '')
   const [settings, setSettings] = useState<Record<string, unknown>>(runnable[0]?.defaults || {})
   const [tags, setTags] = useState('')
 
@@ -177,7 +177,7 @@ export function PresetsView({ presets, engines, onRefresh, onToast }: Props) {
             </div>
             <div className="space-y-1">
               <label className="text-xs font-medium text-[var(--fg)]">Tags (comma separated)</label>
-              <Input placeholder="documentary, warm, tr" value={tags} onChange={(e) => setTags(e.target.value)} />
+              <Input placeholder="documentary, warm, calm" value={tags} onChange={(e) => setTags(e.target.value)} />
             </div>
           </div>
           {activeEngine && <EngineControls engine={activeEngine} settings={settings} onChange={setSettings} compact />}

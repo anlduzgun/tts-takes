@@ -12,7 +12,7 @@ import json
 import sys
 import traceback
 
-from . import __version__, messages
+from . import __version__, messages, notebooks
 from .generate import ensure_measured, make_variant, phonemize, variant_info
 from .project import Project
 from .specs import find, known
@@ -20,9 +20,9 @@ from .specs import find, known
 INSTRUCTIONS = """tts-takes: narration recorded with local text-to-speech, several takes per line, picked by ear on a local page
 (usually http://localhost:8765) by the person you are working with.
 
-You cannot hear the audio. Judge takes by what the person writes (get_messages) and by the measurements (duration,
-loudness, pauses inside the line, rough median pitch and pitch spread in semitones); say plainly that these are
-stand-ins for listening, and ask the person to listen to what you made. New takes appear on the page by themselves.
+Use listening_notes for feedback on specific audio ranges and get_messages for requests. You cannot hear the audio.
+Consider the measurements (duration, loudness, pauses, rough median pitch and pitch spread in semitones) alongside
+the person's feedback. Explain the limits of measurements and ask the person to listen to your new takes on the page.
 
 The page works like a shared notebook: the person writes there, you answer there. Typical loop: get_messages ->
 overview (or the line it is about) -> make_take a few variations that each change one thing -> reply with
@@ -57,6 +57,11 @@ TOOLS = [
         'Every line of the script with its takes: settings, who made them, duration, loudness, pauses, '
         'pitch, which one is picked, notes, and open messages. Give `line` to see only one line in full detail.',
         {'line': {**STR, 'description': 'a line id, e.g. "03"'}},
+    ),
+    _tool(
+        'listening_notes',
+        'Read whole-take and timed feedback in Audio Notebooks and Script Studio. '
+        'Includes audio paths relative to the project output folder. start_s and end_s are seconds.',
     ),
     _tool(
         'get_messages',
@@ -157,6 +162,8 @@ def _summary(project, line, picks, notes, detail=False):
             d['why'] = f['origin']
         if notes.get(f'{line["id"]}/{v}'):
             d['note'] = notes[f'{line["id"]}/{v}']
+        if f.get('regions'):
+            d['regions'] = f['regions']
         if line.get('max') and f['dur'] > line['max']:
             d['over_max'] = True
         if v in hidden:
@@ -174,8 +181,48 @@ def _summary(project, line, picks, notes, detail=False):
     return out
 
 
+def _listening_notes(project, notes):
+    result = []
+
+    def append(rec, note, hidden, **location):
+        if note or rec.get('regions'):
+            result.append(
+                {
+                    **location,
+                    'file': rec.get('file'),
+                    'engine': rec.get('engine'),
+                    'text': rec.get('source_text') or rec.get('text'),
+                    'note': note,
+                    'regions': rec.get('regions', []),
+                    'hidden_by_person': hidden,
+                }
+            )
+
+    hidden = project.store.hidden()
+    for line, takes in project.store.takes().items():
+        for name, rec in takes.items():
+            append(rec, notes.get(f'{line}/{name}', ''), name in hidden.get(line, []), line=line, take=name)
+    for info in notebooks.list_notebooks(project):
+        nb = notebooks.get_notebook(project, info['id'])
+        for cell in nb['cells']:
+            for rec in cell.get('outputs', []):
+                append(
+                    rec,
+                    rec.get('note', ''),
+                    bool(rec.get('hidden')),
+                    notebook=info['id'],
+                    cell=cell['id'],
+                    output=rec['id'],
+                    label=rec.get('label'),
+                    starred=bool(rec.get('starred')),
+                )
+    return {'audio_root': project.out, 'takes': result}
+
+
 def call(project, name, a):
     picks, notes = project.store.picks(), project.store.notes()
+    if name == 'listening_notes':
+        return _listening_notes(project, notes)
     if name == 'overview':
         ensure_measured(project)
         lines = [project.line(a['line'])] if a.get('line') else project.lines

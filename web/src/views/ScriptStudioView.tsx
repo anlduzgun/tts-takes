@@ -38,15 +38,17 @@ interface Props {
   onToast: (msg: string, tone?: 'ok' | 'err') => void
 }
 
-/** Width reserved for the hover action icons on every lane row (keeps waveforms aligned across a line). */
-const ACTIONS_W = 176
+
+
 /** Drop a pending-variant shimmer if nothing has happened after this long. */
 const PENDING_TTL_MS = 10 * 60 * 1000
 
 function lineTrack(pid: string, lineId: string, takeName: string, rec: TakeRecord): ActiveTrack {
   const voice = rec.settings?.voice ? String(rec.settings.voice) : ''
   return {
-    id: `script:${lineId}:${takeName}`,
+    id: `script:${pid}:${lineId}:${takeName}:${rec.created || ''}`,
+    review: { projectId: pid, target: { line: lineId, variant: takeName, created: rec.created } },
+    regions: rec.regions,
     title: `${lineId} · ${takeName}`,
     subtitle: [rec.engine, voice].filter(Boolean).join(' · '),
     engine: rec.engine,
@@ -109,6 +111,7 @@ function EmphasisText({ text }: { text: string }) {
 
 export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onToast }: Props) {
   const slotA = useAudioSelector((s) => s.slotA)
+  const slotB = useAudioSelector((s) => s.slotB)
 
   // ---- Local (optimistic) copies, reconciled whenever the project reloads ----
   const deletedRef = useRef<Set<string>>(new Set())
@@ -390,7 +393,6 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
   const pinB = (lineId: string, name: string, rec: TakeRecord) => {
     const track = lineTrack(project.id, lineId, name, rec)
     audioEngine.setSlot('B', track)
-    if (slotA && slotA.id !== track.id) audioEngine.compareAB(slotA, track)
   }
 
   // ---- Full cut / export ----
@@ -621,7 +623,6 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
         status={p.status === 'done' ? 'done' : p.status === 'running' ? 'running' : 'queued'}
         elapsed={(now - p.started) / 1000}
         depth={depth}
-        actionsWidth={ACTIONS_W}
       />
     ))
 
@@ -820,7 +821,7 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
                 },
                 {
                   key: 'tweak',
-                  label: 'Tweak & fork',
+                  label: 'Adjust settings and generate a new take',
                   shortcut: 'F',
                   icon: <GitFork className="w-3.5 h-3.5" />,
                   active: tweak?.lineId === line.id && tweak.name === name,
@@ -829,14 +830,14 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
                 },
                 {
                   key: 'reroll',
-                  label: 'Re-roll seed',
+                  label: 'Generate again with a new seed',
                   shortcut: 'R',
                   icon: <Dices className="w-3.5 h-3.5" />,
                   onClick: () => void reroll(line.id, name),
                 },
                 {
                   key: 'a',
-                  label: 'Pin to slot A',
+                  label: slotA?.id === track.id ? 'Unpin A' : 'Pin as A for comparison',
                   shortcut: 'A',
                   icon: <span className="font-mono text-[11px] font-semibold">A</span>,
                   active: slotA?.id === track.id,
@@ -844,14 +845,15 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
                 },
                 {
                   key: 'b',
-                  label: 'Pin to slot B & compare',
+                  label: slotB?.id === track.id ? 'Unpin B' : 'Pin as B for comparison',
+                  active: slotB?.id === track.id,
                   shortcut: '⇧B',
                   icon: <span className="font-mono text-[11px] font-semibold">B</span>,
                   onClick: () => pinB(line.id, name, rec),
                 },
                 {
                   key: 'note',
-                  label: 'Listening note',
+                  label: 'Note on the whole take',
                   icon: <MessageSquare className="w-3.5 h-3.5" />,
                   active: Boolean(note),
                   onClick: () => setNoteEditing(key),
@@ -882,7 +884,6 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
                     picked={isPicked}
                     hidden={isHidden}
                     actions={actions}
-                    actionsWidth={ACTIONS_W}
                     onFocus={() => setFocus(key)}
                     labelExtra={
                       isPicked ? (
@@ -961,12 +962,12 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
             </Badge>
           </div>
           <p className="hidden md:block text-[11px] text-[var(--fg-faint)] mt-0.5">
-            J/K move · 1–9 play · P pick · H hide · F tweak · R re-roll · A / ⇧B compare · ⇧-click play = A/B
+            Drag on a waveform to loop or add a note · Shift-click Play to compare · P picks a take
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button size="sm" variant="ghost" disabled={pickedCount === 0} onClick={playFullCut}>
+          <Button size="sm" variant="ghost" disabled={pickedCount === 0} onClick={playFullCut} title="Listen to your selected takes in script order">
             <Play className="w-3.5 h-3.5" /> Full Cut
           </Button>
           {project.editable && (

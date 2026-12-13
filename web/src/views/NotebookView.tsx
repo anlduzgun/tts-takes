@@ -63,24 +63,7 @@ interface Props {
   onOpenScriptLine?: (lineId: string) => void
 }
 
-/** Width reserved for the hover action icons on every lane row (keeps waveforms aligned). */
-const ACTIONS_W = 216
 const AUTOPLAY_KEY = 'tts:nb-autoplay'
-
-function makeTrack(projectId: string, out: NotebookOutput): ActiveTrack {
-  return {
-    id: `nb:${out.id}`,
-    title: out.label || out.engine || out.id,
-    subtitle: `${out.engine || ''}${out.settings?.voice ? ` · ${out.settings.voice}` : ''}`,
-    engine: out.engine,
-    providerType: out.provider_type,
-    url: `/api/projects/${projectId}/audio/${out.file}`,
-    lufs: out.lufs,
-    peakDb: out.peak_db,
-    dur: out.dur,
-    outline: out.outline,
-  }
-}
 
 /** "Warm · seed 42 (fork) (fork)" → "Warm". */
 function baseLabel(label: string): string {
@@ -164,6 +147,7 @@ export function NotebookView({
   onOpenScriptLine,
 }: Props) {
   const slotA = useAudioSelector((s) => s.slotA)
+  const slotB = useAudioSelector((s) => s.slotB)
 
   // ---- Local copy of cells (optimistic UI), reconciled whenever props change ----
   const deletedRef = useRef<Set<string>>(new Set())
@@ -398,7 +382,7 @@ export function NotebookView({
       const fresh = (cell?.outputs || []).filter((o) => !known.has(o.id) && !o.hidden)
       if (fresh.length) {
         delete pendingAutoplay.current[cid]
-        audioEngine.play(makeTrack(project.id, fresh[0]))
+        audioEngine.play(makeTrack(fresh[0]))
         setFocusedId(fresh[0].id)
       }
     }
@@ -424,10 +408,42 @@ export function NotebookView({
   }, [cells, showHiddenByCell])
 
   const outIndex = useMemo(() => {
-    const m = new Map<string, { cellId: string; out: NotebookOutput }>()
-    for (const c of cells) for (const o of c.outputs || []) m.set(o.id, { cellId: c.id, out: o })
+    const m = new Map<string, { cellId: string; out: NotebookOutput; track: ActiveTrack }>()
+    for (const c of cells) {
+      const positions = new Map((rowsByCell[c.id] || []).map((node, i) => [node.id, i + 1]))
+      for (const out of c.outputs || []) {
+        const number = positions.get(out.id)
+        const track: ActiveTrack = {
+          id: `nb:${project.id}:${notebook.id}:${c.id}:${out.id}`,
+          title: [number && `#${number}`, out.label || out.engine || out.id].filter(Boolean).join(' · '),
+          subtitle: [out.engine, out.settings?.voice].filter(Boolean).join(' · '),
+          engine: out.engine,
+          providerType: out.provider_type,
+          url: `/api/projects/${project.id}/audio/${out.file}`,
+          lufs: out.lufs,
+          peakDb: out.peak_db,
+          dur: out.dur,
+          outline: out.outline,
+          review: { projectId: project.id, target: { notebook: notebook.id, cell: c.id, output: out.id } },
+          regions: out.regions,
+        }
+        m.set(out.id, { cellId: c.id, out, track })
+      }
+    }
     return m
-  }, [cells])
+  }, [cells, rowsByCell, project.id, notebook.id])
+
+  const makeTrack = (out: NotebookOutput) => outIndex.get(out.id)!.track
+
+  // Hidden rows and new forks change the displayed numbers. Keep pinned and queued labels in sync.
+  useEffect(() => {
+    audioEngine.updateTracks((track) => {
+      const target = track.review?.target
+      if (!target || !('output' in target)) return track
+      const latest = outIndex.get(target.output)?.track
+      return latest?.id === track.id && latest.title !== track.title ? latest : track
+    })
+  }, [outIndex])
 
   const flatIds = useMemo(() => {
     const ids: string[] = []
@@ -558,11 +574,10 @@ export function NotebookView({
     }
   }
 
-  const pinA = (out: NotebookOutput) => audioEngine.setSlot('A', makeTrack(project.id, out))
+  const pinA = (out: NotebookOutput) => audioEngine.setSlot('A', makeTrack(out))
   const pinB = (out: NotebookOutput) => {
-    const track = makeTrack(project.id, out)
+    const track = makeTrack(out)
     audioEngine.setSlot('B', track)
-    if (slotA && slotA.id !== track.id) audioEngine.compareAB(slotA, track)
   }
 
   const toggleHide = (cellId: string, out: NotebookOutput) => {
@@ -624,8 +639,11 @@ export function NotebookView({
     }
   }
 
+  const adding = useRef(false)
+  const [addingCell, setAddingCell] = useState(false)
   const addCell = useCallback(
     async (kind: AddableCellKind, afterId?: string | null) => {
+      if (adding.current) return
       let data: Record<string, unknown> | undefined
       const cs = cellsRef.current
       if (kind === 'synth') {
@@ -639,6 +657,8 @@ export function NotebookView({
         }
       }
       try {
+        adding.current = true
+        setAddingCell(true)
         const res = await api.addCell(project.id, notebook.id, kind, afterId ?? undefined, data)
         setCells((prev) => {
           if (prev.some((c) => c.id === res.cell.id)) return prev
@@ -651,7 +671,10 @@ export function NotebookView({
         setPendingFocus(res.cell.id)
         onReloadNotebook()
       } catch (e) {
-        toast.error(errMsg(e))
+        toast.error(`Couldn’t add cell. ${errMsg(e)}`)
+      } finally {
+        adding.current = false
+        setAddingCell(false)
       }
     },
     [project.id, notebook.id, onReloadNotebook],
@@ -667,9 +690,13 @@ export function NotebookView({
     if (ta) ta.focus({ preventScroll: true })
     setFlashCell(pendingFocus)
     setPendingFocus(null)
-    const t = window.setTimeout(() => setFlashCell(null), 1200)
-    return () => window.clearTimeout(t)
   }, [pendingFocus, cells])
+
+  useEffect(() => {
+    if (!flashCell) return
+    const timer = window.setTimeout(() => setFlashCell(null), 1200)
+    return () => window.clearTimeout(timer)
+  }, [flashCell])
 
   // App-level commands
   useEffect(() => {
@@ -729,7 +756,7 @@ export function NotebookView({
         const node = (rowsByCell[cid] || [])[n - 1]
         if (!node) return
         setFocusedId(node.id)
-        audioEngine.play(makeTrack(project.id, node.item))
+        audioEngine.play(makeTrack(node.item))
       },
     },
   })
@@ -808,7 +835,6 @@ export function NotebookView({
           status={info.awaiting ? 'done' : job?.status === 'running' ? 'running' : 'queued'}
           elapsed={(now - info.started) / 1000}
           depth={depth}
-          actionsWidth={ACTIONS_W}
         />
       ))
 
@@ -845,7 +871,7 @@ export function NotebookView({
       >
         {/* Header */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-[11px] font-semibold text-[var(--accent)] shrink-0">In [{idx + 1}]</span>
+          <span className="font-mono text-[11px] font-semibold text-[var(--accent)] shrink-0">#{idx + 1}</span>
           <input
             value={cell.title || ''}
             onChange={(e) => patchLocalCell(cell.id, { title: e.target.value })}
@@ -854,8 +880,8 @@ export function NotebookView({
             className="bg-transparent text-[13px] font-semibold text-[var(--fg)] focus:outline-none min-w-0 flex-1"
           />
           <div className="flex items-center gap-1">
-            <label className="flex items-center gap-1 text-[11px] text-[var(--fg-muted)] mr-1" title="Line max (seconds)">
-              max
+            <label className="flex items-center gap-1 text-[11px] text-[var(--fg-muted)] mr-1" title="Target duration in seconds. Longer takes are highlighted.">
+              Max
               <input
                 type="number"
                 step="0.1"
@@ -891,7 +917,7 @@ export function NotebookView({
               size="xs"
               variant="ghost"
               disabled={rows.length === 0}
-              onClick={() => audioEngine.playQueue(rows.map((r) => makeTrack(project.id, r.item)))}
+              onClick={() => audioEngine.playQueue(rows.map((r) => makeTrack(r.item)))}
               title="Play every visible take in order"
             >
               <ChevronsRight className="w-3 h-3" /> Play All
@@ -901,7 +927,7 @@ export function NotebookView({
               variant="primary"
               disabled={isRunning}
               onClick={() => void handleRunCell(cell.id)}
-              title="Run all targets (⇧↵ in the text)"
+              title="Generate takes (⇧↵)"
             >
               {isRunning ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
               {isRunning ? 'Running…' : 'Run ⇧↵'}
@@ -927,7 +953,7 @@ export function NotebookView({
         {/* Targets bar + anchored popover */}
         <div className="relative">
           <div className="flex flex-wrap items-center gap-1.5" data-popover-anchor>
-            <span className="text-[11px] text-[var(--fg-muted)] mr-0.5">Targets</span>
+            <span className="text-[11px] text-[var(--fg-muted)] mr-0.5">Voices</span>
             {runTargets.map((t) => {
               const eng = engineByName.get(t.engine)
               const isCloud = eng?.provider_type === 'cloud'
@@ -961,7 +987,8 @@ export function NotebookView({
                     type="button"
                     onClick={() => void handleRunCell(cell.id, [t.id])}
                     className="p-1 rounded text-[var(--fg-faint)] hover:text-[var(--accent)] cursor-pointer"
-                    title="Run only this target"
+                    title="Generate new take with this target"
+                    aria-label="Generate new take with this target"
                   >
                     <Play className="w-2.5 h-2.5" />
                   </button>
@@ -981,9 +1008,10 @@ export function NotebookView({
               onClick={() =>
                 setTargetPop((p) => (p && p.cellId === cell.id && !p.editTargetId ? null : { cellId: cell.id }))
               }
+              title="Choose a voice, model and settings to try on this line"
               className="inline-flex items-center gap-1 h-6.5 px-2 rounded-md text-[11px] text-[var(--fg-muted)] hover:text-[var(--accent)] hover:bg-[var(--accent-soft)] cursor-pointer"
             >
-              <Plus className="w-3 h-3" /> Target
+              <Plus className="w-3 h-3" /> Add voice
             </button>
           </div>
           {targetPop?.cellId === cell.id && (
@@ -1044,7 +1072,8 @@ export function NotebookView({
           <div className="space-y-0.5">
             <div className="flex items-center justify-between px-1.5">
               <span className="font-mono text-[11px] text-[var(--fg-faint)]">
-                Out [{idx + 1}] · {rows.length} take{rows.length === 1 ? '' : 's'}
+                {rows.length} take{rows.length === 1 ? '' : 's'}
+                {rows.length > 0 && <span className="ml-3 font-sans text-[var(--fg-muted)]">Drag on a waveform to loop or add a note</span>}
               </span>
               {hiddenCount > 0 && (
                 <button
@@ -1077,7 +1106,7 @@ export function NotebookView({
                     },
                   )
                 : []
-              const track = makeTrack(project.id, out)
+              const track = makeTrack(out)
               const editingNote = noteEditing === out.id
               const noteVal = noteDrafts[out.id] ?? out.note ?? ''
               const saveNote = () => {
@@ -1108,7 +1137,7 @@ export function NotebookView({
                 },
                 {
                   key: 'tweak',
-                  label: 'Tweak & fork',
+                  label: 'Adjust settings and generate a new take',
                   shortcut: 'F',
                   icon: <GitFork className="w-3.5 h-3.5" />,
                   active: tweak?.outId === out.id,
@@ -1117,14 +1146,14 @@ export function NotebookView({
                 },
                 {
                   key: 'reroll',
-                  label: 'Re-roll seed',
+                  label: 'Generate again with a new seed',
                   shortcut: 'R',
                   icon: <Dices className="w-3.5 h-3.5" />,
                   onClick: () => void reroll(cell.id, out),
                 },
                 {
                   key: 'a',
-                  label: 'Pin to slot A',
+                  label: slotA?.id === track.id ? 'Unpin A' : 'Pin as A for comparison',
                   shortcut: 'A',
                   icon: <span className="font-mono text-[11px] font-semibold">A</span>,
                   active: slotA?.id === track.id,
@@ -1132,14 +1161,15 @@ export function NotebookView({
                 },
                 {
                   key: 'b',
-                  label: 'Pin to slot B & compare',
+                  label: slotB?.id === track.id ? 'Unpin B' : 'Pin as B for comparison',
+                  active: slotB?.id === track.id,
                   shortcut: '⇧B',
                   icon: <span className="font-mono text-[11px] font-semibold">B</span>,
                   onClick: () => pinB(out),
                 },
                 {
                   key: 'note',
-                  label: 'Listening note',
+                  label: 'Note on the whole take',
                   icon: <MessageSquare className="w-3.5 h-3.5" />,
                   active: Boolean(out.note),
                   onClick: () => setNoteEditing(out.id),
@@ -1186,7 +1216,6 @@ export function NotebookView({
                     starred={out.starred}
                     hidden={out.hidden}
                     actions={actions}
-                    actionsWidth={ACTIONS_W}
                     onFocus={() => {
                       setFocusedId(out.id)
                       setLastCellId(cell.id)
@@ -1277,7 +1306,6 @@ export function NotebookView({
                 providerType={info.providerType}
                 status={info.awaiting ? 'done' : job?.status === 'running' ? 'running' : 'queued'}
                 elapsed={(now - info.started) / 1000}
-                actionsWidth={ACTIONS_W}
               />
             ))}
 
@@ -1303,7 +1331,6 @@ export function NotebookView({
                     providerType={eng?.provider_type}
                     status={st}
                     elapsed={(now - info.started) / 1000}
-                    actionsWidth={ACTIONS_W}
                   />
                 )
               })
@@ -1490,9 +1517,14 @@ export function NotebookView({
         </div>
 
         <div className="flex items-center gap-1">
-          <span className="hidden md:inline text-[11px] text-[var(--fg-faint)] mr-2">
-            J/K move · 1–9 play · S star · H hide · F tweak · R re-roll · A / ⇧B compare
-          </span>
+          <Button
+            variant="primary"
+            onClick={() => void addCell('synth')}
+            disabled={addingCell}
+            title="Add a new synthesis cell at the end with the previous voice settings"
+          >
+            <Plus size={15} /> Add cell
+          </Button>
           <Button size="xs" variant="ghost" onClick={onDeleteNotebook} title="Delete notebook">
             <Trash2 className="w-3.5 h-3.5 text-[var(--danger)]" />
           </Button>
@@ -1502,8 +1534,7 @@ export function NotebookView({
       {readyEngines.length === 0 && (
         <div className="rounded-xl bg-[var(--warn-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-[var(--fg)]">
-            <strong>No TTS engine is ready yet.</strong> Connect <strong>Gemini TTS</strong> or install{' '}
-            <strong>Kokoro / Chatterbox</strong> in Model Hub to run cells.
+            <strong>No voice engine is ready.</strong> Install a local engine or connect a cloud provider in Model Hub.
           </div>
           <Button size="xs" variant="primary" onClick={onGoToHub}>
             Open Model Hub
@@ -1517,7 +1548,7 @@ export function NotebookView({
           title="Empty Audio Notebook"
           description="Add a Synthesis Cell to test one line across several local and cloud models — ⇧↵ runs it."
           action={
-            <Button variant="primary" onClick={() => void addCell('synth', null)}>
+            <Button variant="primary" disabled={addingCell} onClick={() => void addCell('synth', null)}>
               <Plus className="w-3.5 h-3.5" /> Add First Synthesis Cell
             </Button>
           }
@@ -1527,7 +1558,7 @@ export function NotebookView({
           {cells.map((c, idx) => (
             <React.Fragment key={c.id}>
               {renderCell(c, idx)}
-              <AddCellDivider onAdd={(kind) => void addCell(kind, c.id)} alwaysVisible={idx === cells.length - 1} />
+              <AddCellDivider onAdd={(kind) => void addCell(kind, c.id)} disabled={addingCell} />
             </React.Fragment>
           ))}
         </div>

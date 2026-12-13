@@ -4,6 +4,7 @@ __pycache__/
 build/
 dist/
 takes/
+!web/src/components/takes/
 .DS_Store
 .pytest_cache/
 .ruff_cache/
