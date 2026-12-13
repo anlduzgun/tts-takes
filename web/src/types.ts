@@ -1,0 +1,322 @@
+export interface EngineControl {
+  kind: 'range' | 'voice' | 'ref' | 'choice' | 'text'
+  min?: number
+  max?: number
+  step?: number
+  options?: Array<string | null>
+  help?: string
+}
+
+export interface ProviderAuthStatus {
+  provider: string
+  configured: boolean
+  source: string | null
+  masked: string | null
+  env_vars: string[]
+  consent: boolean
+}
+
+export interface HubEngine {
+  name: string
+  title: string
+  provider_type: 'local' | 'cloud'
+  availability: 'ready' | 'needs_key' | 'installed' | 'installable' | 'catalog_preview' | 'connector_roadmap'
+  runnable: boolean
+  installed: boolean
+  builtin: boolean
+  running: boolean
+  running_pids: number[]
+  models_ready: boolean
+  missing_models: Array<{ file: string; size?: string }>
+  model_dir: string | null
+  venv_dir: string | null
+  about: string
+  languages: string[]
+  license: string
+  specs: {
+    params?: string
+    disk_size?: string
+    ram_min_gb?: number
+    speed_note?: string
+    turkish?: 'native' | 'experimental' | 'none'
+    cloning?: boolean
+    style_prompt?: boolean
+    multi_speaker?: boolean
+    watermark?: string
+    homepage?: string
+    pricing_note?: string
+    tags?: string[]
+  }
+  auth?: {
+    env_vars?: string[]
+    key_url?: string
+    privacy_notice?: string
+  }
+  auth_status?: ProviderAuthStatus | null
+  capabilities: {
+    deterministic?: boolean
+    seed?: boolean
+    timings?: boolean
+    phonemes?: boolean
+    voices?: string
+    reference_from?: boolean
+    style_prompt?: boolean
+  }
+  defaults: Record<string, unknown>
+  controls: Record<string, EngineControl>
+  voices: string[]
+  voice_meta: Record<string, string>
+}
+
+export interface ProjectSummary {
+  id: string
+  config: string
+  folder: string
+  title: string | null
+  error?: string
+  lines?: number
+  picked?: number
+  no_takes?: number
+  changed?: number
+  takes?: number
+  engines?: string[]
+  waiting_for_claude?: number
+  notebook_count?: number
+  cast_count?: number
+  export_dir?: string
+  busy?: { by: string; what: string[] } | null
+  updated?: number | null
+  updated_text?: string | null
+}
+
+export interface ScriptLine {
+  id: string
+  text: string
+  spoken: string
+  max: number | null
+  marks: string[]
+}
+
+export interface TakeRecord {
+  file: string
+  engine?: string
+  provider_type?: 'local' | 'cloud'
+  take?: string
+  settings?: Record<string, unknown>
+  seed?: number
+  text?: string
+  source_text?: string
+  line_text?: string
+  phonemes?: string | null
+  emphasis?: Record<string, number>
+  by?: string
+  origin?: string
+  parent?: string | null
+  created?: string
+  dur?: number
+  lufs?: number
+  peak_db?: number
+  pauses?: Array<[number, number]>
+  pitch_hz?: number | null
+  pitch_range_st?: number | null
+  outline?: number[]
+}
+
+export interface CastTake {
+  name: string
+  engine: string
+  settings: Record<string, unknown>
+  seed: number
+  note: string
+  emphasis: Record<string, number>
+}
+
+export interface RefClip {
+  name: string
+  rel: string
+  size: number
+  source: 'project' | 'kokoro'
+  url: string
+}
+
+export interface NotebookSummary {
+  id: string
+  title: string
+  cell_count: number
+  output_count: number
+  created?: string
+  updated?: string
+}
+
+export interface SynthTarget {
+  id: string
+  label: string
+  engine: string
+  settings: Record<string, unknown>
+  seed?: number
+  emphasis?: Record<string, number>
+  phonemes?: string | null
+}
+
+export interface NotebookOutput extends TakeRecord {
+  id: string
+  target_id?: string
+  label: string
+  starred: boolean
+  hidden: boolean
+  note: string
+  critiques?: unknown[]
+  transcript_diff?: unknown
+  /** Script line id this output was promoted to (persisted by promote_to_script). */
+  promoted_line?: string | null
+}
+
+export interface ScratchRunResult {
+  project_id: string
+  notebook_id: string
+  cell_id: string
+  job: Job
+}
+
+export interface CompareItem {
+  id: string
+  label: string
+  engine: string
+  provider_type?: 'local' | 'cloud'
+  url: string
+  dur?: number
+  lufs?: number
+  peak_db?: number
+  pitch_hz?: number | null
+  outline?: number[]
+  cell_id?: string
+  output_id?: string
+}
+
+export interface NotebookCell {
+  id: string
+  kind: 'markdown' | 'synth' | 'compare' | 'agent_review' | 'audio_slice'
+  title: string
+  markdown?: string
+  text?: string
+  max?: number | null
+  targets?: SynthTarget[]
+  outputs?: NotebookOutput[]
+  blind?: boolean
+  items?: CompareItem[]
+  votes?: Record<string, number>
+}
+
+export interface Notebook {
+  schema: number
+  id: string
+  title: string
+  created: string
+  updated: string
+  cells: NotebookCell[]
+}
+
+export interface StudioMessage {
+  id: number
+  from: string
+  text: string
+  line?: string | null
+  variant?: string | null
+  takes?: string[]
+  answers?: number[]
+  time: string
+  done: boolean
+}
+
+export interface ExportFile {
+  name: string
+  size: number
+  path: string
+}
+
+export interface Job {
+  id: string
+  kind: string
+  label: string
+  project_id?: string | null
+  meta: Record<string, unknown>
+  status: 'queued' | 'running' | 'done' | 'failed'
+  progress: number | null
+  message: string
+  logs: string[]
+  result?: unknown
+  error?: string | null
+  created: string
+  finished?: string | null
+}
+
+export interface ProjectState {
+  id: string
+  title: string
+  root: string
+  short_root: string
+  config_path: string
+  script: string
+  export_dir: string
+  short_export_dir: string
+  vault_note: string
+  target_lufs: number
+  editable: boolean
+  pronounce: Record<string, string>
+  version: string
+  lines: ScriptLine[]
+  takes: Record<string, CastTake>
+  raw_takes: Array<Record<string, unknown>>
+  files: Record<string, Record<string, TakeRecord>>
+  picks: Record<string, string>
+  notes: Record<string, string>
+  hidden: Record<string, string[]>
+  messages: StudioMessage[]
+  refs: RefClip[]
+  notebooks: NotebookSummary[]
+  exports: ExportFile[]
+  jobs: Job[]
+  engines: HubEngine[]
+}
+
+export interface Preset {
+  id: string
+  name: string
+  engine: string
+  provider_type: 'local' | 'cloud'
+  settings: Record<string, unknown>
+  seed: number
+  description: string
+  tags: string[]
+  created: string
+  updated: string
+}
+
+export interface Preferences {
+  theme: 'dark' | 'light'
+  target_lufs: number
+  cloud_consent: Record<string, boolean>
+  default_project_root: string
+}
+
+export interface BrowseResult {
+  path: string
+  short_path: string
+  parent: string | null
+  is_project: boolean
+  dirs: Array<{ name: string; path: string; is_project: boolean }>
+  bookmarks: Array<{ label: string; path: string }>
+}
+
+export interface ActiveTrack {
+  id: string
+  title: string
+  subtitle?: string
+  engine?: string
+  providerType?: 'local' | 'cloud'
+  url: string
+  lufs?: number
+  peakDb?: number
+  dur?: number
+  outline?: number[]
+}

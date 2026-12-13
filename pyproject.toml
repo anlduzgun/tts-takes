@@ -4,12 +4,21 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tts-takes"
-version = "0.4.0"
-description = "Generate several takes of every narration line with local text-to-speech, listen side by side in the browser, pick the best, export with a manifest."
+version = "0.5.0"
+description = "Audio Lab & multi-take narration studio: compare local open-source and cloud TTS models in an interactive notebook, pick by ear, export with a manifest."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10,<3.14"
-dependencies = ["tts-takes-engine", "numpy", "soundfile", "scipy", "tomli; python_version < '3.11'"]
+dependencies = [
+  "tts-takes-engine",
+  "numpy",
+  "soundfile",
+  "scipy",
+  "fastapi>=0.115",
+  "uvicorn>=0.32",
+  "python-multipart>=0.0.12",
+  "tomli; python_version < '3.11'",
+]
 classifiers = [
   "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
@@ -32,7 +41,7 @@ tts-takes-engine = { path = "engine", editable = true }
 where = ["src"]
 
 [tool.setuptools.package-data]
-tts_takes = ["page.html", "home.html", "example/*", "catalog/*/*.toml", "catalog/*/*.py"]
+tts_takes = ["page.html", "home.html", "example/*", "catalog/*.json", "catalog/*/*.toml", "catalog/*/*.py"]
 
 [tool.ruff]
 line-length = 130

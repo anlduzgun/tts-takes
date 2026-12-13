@@ -12,6 +12,7 @@ An engine is a folder: engine.toml and the adapter it names ("adapter:KokoroEngi
 the engine process puts first on its import path). See catalog/kokoro/engine.toml for the fields.
 """
 
+import json
 import os
 import sys
 from importlib import resources
@@ -42,12 +43,17 @@ class EngineSpec:
         self.adapter = data.get('adapter', '')
         self.about = ' '.join(data.get('about', '').split())
         self.languages = list(data.get('languages', []))
+        self.license = data.get('license', '')
+        self.provider_type = data.get('provider_type', 'local')
+        self.specs = dict(data.get('specs', {}))
+        self.auth = dict(data.get('auth', {}))
         caps = data.get('capabilities', {})
         self.deterministic = not caps.get('seed', True)
         self.timed = bool(caps.get('timings', False))
         self.phonemes = bool(caps.get('phonemes', False))
         self.voices = caps.get('voices', 'none')
         self.reference_from = bool(caps.get('reference_from', False))
+        self.style_prompt = bool(caps.get('style_prompt', False))
         self.runtime = data.get('runtime', {})
         self.models = data.get('models', {})
         self.defaults, self.controls = {}, {}
@@ -114,6 +120,17 @@ def find(name):
     plain = '/' not in name and ':' not in name and name not in ('', '.', '..')
     if plain and os.path.exists(installed_toml(name)):
         spec = read(os.path.dirname(installed_toml(name)))
+        cat = catalog_folder(name)
+        if cat:
+            cat_spec = read(cat, f'catalog/{name}')
+            if not spec.specs and cat_spec.specs:
+                spec.specs = dict(cat_spec.specs)
+            if not spec.auth and cat_spec.auth:
+                spec.auth = dict(cat_spec.auth)
+            if not spec.license and cat_spec.license:
+                spec.license = cat_spec.license
+            if 'provider_type' not in spec.data:
+                spec.provider_type = cat_spec.provider_type
     elif plain and catalog_folder(name):
         spec = read(catalog_folder(name), f'catalog/{name}')
     elif ':' in name:
@@ -155,4 +172,12 @@ def known():
 
 
 #: the order the shipped engines are listed in (on the page, in `doctor`); engines the user adds follow, by name
-CATALOG_ORDER = ('kokoro', 'chatterbox')
+CATALOG_ORDER = ('kokoro', 'chatterbox', 'gemini-tts')
+
+
+def registry_previews():
+    """Curated comparison entries for additional open-source and cloud engines shown in the Model Hub."""
+    p = _catalog().joinpath('registry.json')
+    if not p.is_file():
+        return []
+    return json.loads(p.read_text(encoding='utf-8'))

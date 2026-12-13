@@ -60,10 +60,52 @@ def engine_process(project, engine):
     return Engine(engine, find(engine), engine_python(project, engine), opts)
 
 
+def _load_builtin_engine(spec, options=None):
+    """Instantiate a lightweight builtin/cloud engine adapter in-process without polluting sys.modules['adapter']."""
+    mod_name, _, cls_name = spec.adapter.partition(':')
+    if spec.folder:
+        path = os.path.join(spec.folder, mod_name + '.py')
+        unique = f'_tts_takes_builtin_{re.sub(r"[^A-Za-z0-9_]", "_", spec.name)}'
+        module = sys.modules.get(unique)
+        if module is None:
+            loader_spec = importlib.util.spec_from_file_location(unique, path)
+            if loader_spec is None or loader_spec.loader is None:
+                raise SystemExit(f'{spec.name}: could not load adapter from {path}')
+            module = importlib.util.module_from_spec(loader_spec)
+            sys.modules[unique] = module
+            loader_spec.loader.exec_module(module)
+        cls = getattr(module, cls_name)
+    else:
+        from .engines import load_class
+
+        cls = load_class(spec.adapter)
+    eng = cls(options or {})
+    eng.spec = spec.data
+    return eng
+
+
 def run_engine(project, engine, jobs, log=print):
-    """Read jobs with one engine, in its own process and environment."""
+    """Read jobs with one engine: in-process for lightweight builtin/cloud engines, or in its own isolated process."""
     if not jobs:
         return
+    spec = find(engine)
+    opts = project.engine_opts.get(engine, {}) if project else {}
+    if spec.runtime.get('kind') == 'builtin':
+        from tts_takes_engine.audio import render
+
+        log(f'{engine}: {len(jobs)} take(s) to generate ({spec.provider_type})')
+        eng = _load_builtin_engine(spec, opts)
+        t0 = time.time()
+        eng.load()
+        log(f'[{engine}] ready in {time.time() - t0:.1f} s')
+        for i, j in enumerate(jobs):
+            r = render(eng, j, spec.timed)
+            log(
+                f'[{engine}] {i + 1}/{len(jobs)}  {j["label"]}  {r["duration"]:.2f} s  ({r["seconds"]:.1f} s)'
+                + (f'  ({r["note"]})' if r['note'] else '')
+            )
+        return
+
     from .engine_client import terminal_asker
 
     proc = engine_process(project, engine)
@@ -74,7 +116,7 @@ def run_engine(project, engine, jobs, log=print):
     ask, say = terminal_asker(log), (lambda m: log(f'[{engine}] {m}'))
     from .models import ensure
 
-    ensure(proc.spec, project.engine_opts.get(engine, {}), ask, say)  # plain model files, asked and checked here
+    ensure(proc.spec, opts, ask, say)  # plain model files, asked and checked here
     conn = proc.connect()
     try:
         r = proc.call('load', on_log=say, on_ask=ask, conn=conn)
@@ -150,6 +192,7 @@ def _job(
             'variant': variant,
             'take': take,
             'engine': engine,
+            'provider_type': find(engine).provider_type,
             'settings': settings,
             'seed': int(seed),
             'text': say,
@@ -414,11 +457,80 @@ def phonemize(project, engine, settings, text):
 def list_voices(project, engine):
     """The engine's voice names (for engines with a list of voices), asked in the engine's own environment.
     Empty if it has none, is not installed, or its voice files are not downloaded yet."""
-    if find(engine).voices != 'list':
+    spec = find(engine)
+    if spec.voices != 'list':
         return []
+    if spec.runtime.get('kind') == 'builtin':
+        try:
+            opts = project.engine_opts.get(engine, {}) if project else {}
+            return list(_load_builtin_engine(spec, opts).list_voices())
+        except Exception:
+            return []
     from .engine_client import EngineError
 
     try:
         return engine_process(project, engine).call('voices')['voices']
     except (SystemExit, EngineError, ConnectionError, OSError):
         return []
+
+
+def synth_single(
+    project,
+    engine,
+    text,
+    settings=None,
+    seed=None,
+    out_path=None,
+    emphasis=None,
+    phonemes=None,
+    label='cell',
+    by='notebook',
+    log=print,
+):
+    """Synthesize one standalone clip (used by Audio Lab Notebook cells and voice auditions) and return measurements."""
+    from .project import spoken
+
+    spec = find(engine)
+    merged = dict(spec.defaults)
+    for k, v in (settings or {}).items():
+        if k not in spec.defaults:
+            raise SystemExit(f'{engine} has no setting "{k}" (valid: {", ".join(spec.defaults)})')
+        merged[k] = v
+    if seed is None:
+        seed = 0 if spec.deterministic else random.randrange(1, 2**31)
+    say = spoken(text, project.pronounce if project else {})
+    marks = [spoken(m, project.pronounce if project else {}) for m in re.findall(r'\[\[(.+?)\]\]', text)]
+    eng_settings, ref_job = resolve_ref(project, merged) if project else (dict(merged), None)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    job = {
+        'text': say,
+        'settings': eng_settings,
+        'seed': int(seed),
+        'out': out_path,
+        'label': label,
+        'phonemes': phonemes or None,
+        'emphasis': emphasis or {},
+        'mark': ' '.join(marks) if marks else None,
+    }
+    if project:
+        with _GenLock(project), _Busy(project, by, [label]):
+            if ref_job:
+                run_engine(project, 'kokoro', [ref_job], log)
+            run_engine(project, engine, [job], log)
+    else:
+        run_engine(None, engine, [job], log)
+    if not os.path.exists(out_path):
+        raise SystemExit('generation produced no audio file')
+    return {
+        'engine': engine,
+        'provider_type': spec.provider_type,
+        'settings': merged,
+        'seed': int(seed),
+        'text': say,
+        'source_text': text,
+        'phonemes': phonemes or None,
+        'emphasis': emphasis or {},
+        'by': by,
+        'created': time.strftime('%Y-%m-%dT%H:%M:%S'),
+        **measure(out_path),
+    }

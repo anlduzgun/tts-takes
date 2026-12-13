@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (0.5.0 — Audio Lab v2)
+
+- **Audio Lab Studio (`web/` + FastAPI backend):** Replaced the legacy single-file HTML view with a local React + TypeScript + Tailwind + interactive waveform studio served directly on `http://localhost:8765` by `tts-takes listen` (keep `--legacy` for the old HTML page). Includes dark/light studio theme, Web Audio BS.1770 LUFS level-matched playback, instant A/B slot toggle (`B`), and real-time SSE job & install progress.
+- **Model & Provider Hub:** Unified comparison view (Cards + Comparison Matrix) for open-source local models (parameter count, disk size, RAM, Apple Silicon speed, Turkish support, cloning, license) and cloud TTS providers, with explicit user-confirmed 1-click engine install, weight downloads, RAM stop controls, and in-hub voice auditions.
+- **Google AI Studio (Gemini TTS) ready out of the box:** Builtin `gemini-tts` adapter (`catalog/gemini-tts/`) supporting `gemini-2.5-flash-preview-tts`, `gemini-2.5-pro-preview-tts`, `gemini-3.8-flash-tts`, and `gemini-3.8-flash-lite-tts` with all 30 prebuilt voices, natural-language style direction prompts, live connection verification, and secure API key storage via macOS Keychain or `GEMINI_API_KEY` (never written into project folders).
+- **Jupyter-style Audio Notebooks (`notebooks/*.lab.json`):** Cell-based experimentation (`Markdown`, multi-model `Synthesis` with `Shift+Enter`, and `A/B Blind Arena`), interactive waveforms, inline `Tweak & Fork`, reusable Global Voice Presets (`~/.tts-takes/presets.json`), and 1-click **Promote to Script**.
+- **Zero-TOML project & file management:** Guided New Project wizard, local folder browser, visual Voice Cast (`[[takes]]`) editor, drag-and-drop Reference Audio (`refs/`) uploader, Play Full Cut preview, and custom export folder picker with Reveal in Finder.
+- **Instrument-grade UX overhaul (Antigravity + Claude Code Opus):** High-DPI `<canvas>` waveforms with zero 60fps React re-renders, shared time-axis stacked take lanes (with internal pauses, unified `max` dashed line, nested lineage tree, and live setting-diff chips), dual-`AudioBuffer` 8 ms gapless A/B crossfade with `Align %` and drag-to-loop region, always-visible waveform Transport Bar with live applied-gain readout (`+dB`), `Quick Lab` single-step home prompt (`POST /api/scratch/run`), anchored inline Target Popover with Voice Sweep, inline Tweak Drawer, truly blind shuffled A/B Arena, roving keyboard focus (`J/K`, `1-9`, `P`, `S`, `H`, `F`, `R`, `B`, `L`, `?`), `⌘K` Command Palette, 6-second Undo bars with `.trash` soft-delete restore, and 3-section Model Hub with unticked-by-default cloud consent.
+
 ## 0.4.0
 
 - The engines' packages are pinned to the versions tts-takes was tested with (`chatterbox-tts==0.1.7`,

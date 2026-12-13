@@ -13,7 +13,7 @@ from .project import outdated
 
 
 def export(project, dest=None, apply_gain=False, log=print):
-    dest = dest or project.file('export')
+    dest = dest or project.export_dir
     state, picks, notes = project.store.takes(), project.store.picks(), project.store.notes()
     os.makedirs(dest, exist_ok=True)
     manifest, missing, old = {}, [], []

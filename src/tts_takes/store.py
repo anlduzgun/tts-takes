@@ -195,6 +195,8 @@ class Store:
         out = {}
         for path in sorted(glob.glob(self.p.file('audio', '*', '*.json'))):
             line, name = os.path.basename(os.path.dirname(path)), os.path.basename(path)[:-5]
+            if line.startswith('_nb_'):
+                continue
             try:
                 out.setdefault(line, {})[name] = self._record(line, name, path)
             except (OSError, ValueError):  # half-written by a process that died: skip it

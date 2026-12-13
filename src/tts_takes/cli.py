@@ -92,7 +92,7 @@ def cmd_listen(a):
     path = '/'
     if config:
         config = _project(config).config_path
-        path = f'/p/{pid(config)}/'
+        path = f'/p/{pid(config)}/' if a.legacy else f'/projects/{pid(config)}'
     url = f'http://localhost:{a.port}{path}'
     if running(a.port):  # one studio for every project: open this one's page in the studio already running
         print(f'tts-takes is already running on port {a.port}: {url}')
@@ -105,8 +105,13 @@ def cmd_listen(a):
         import threading
         import webbrowser
 
-        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
-    serve(config, a.port)
+        threading.Timer(0.9, lambda: webbrowser.open(url)).start()
+    if a.legacy:
+        serve(config, a.port)
+    else:
+        from .api.app import serve_studio
+
+        serve_studio(config, a.port)
 
 
 def cmd_projects(a):
@@ -294,10 +299,11 @@ def main(argv=None):
     s.add_argument('--yes', action='store_true', help='download missing model files without asking')
     s.set_defaults(fn=cmd_generate)
 
-    s = sub.add_parser('listen', help='open the listening page (outside a project: the home page of all projects)')
-    s.add_argument('config', nargs='?', help='the project config (default: tts-takes.toml here, else the home page)')
+    s = sub.add_parser('listen', help='open the Audio Lab studio (http://localhost:8765)')
+    s.add_argument('config', nargs='?', help='the project config (default: tts-takes.toml here, else the home view)')
     s.add_argument('--port', type=int, default=8765)
     s.add_argument('--no-browser', action='store_true')
+    s.add_argument('--legacy', action='store_true', help='run the legacy single-page HTML server instead of Audio Lab v2')
     s.set_defaults(fn=cmd_listen)
 
     s = sub.add_parser('projects', help='the projects on the home page; add or remove one (files are never touched)')

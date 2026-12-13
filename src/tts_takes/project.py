@@ -83,11 +83,16 @@ class Project:
         self.script_path = self.path(c.get('script', 'script.txt'))
         self.out = self.path(c.get('out', 'takes'))
         self.lines_dir = self.path(c.get('lines', 'lines'))  # a note per line: pick, state, notes (linenotes.py)
+        self.notebooks_dir = self.path(c.get('notebooks', 'notebooks'))
+        self.export_dir = self.path(c['export_dir']) if c.get('export_dir') else self.file('export')
         self.target_lufs = float(c.get('target_lufs', -18.0))
         self.pronounce = c.get('pronounce', {})
         self.engine_opts = c.get('engines', {})
-        with open(self.script_path, encoding='utf-8') as f:
-            self.lines = parse_script(f.read())
+        if os.path.exists(self.script_path):
+            with open(self.script_path, encoding='utf-8') as f:
+                self.lines = parse_script(f.read())
+        else:
+            self.lines = []
         for l in self.lines:
             l['spoken'] = spoken(l['text'], self.pronounce)
             l['marks'] = [spoken(m, self.pronounce) for m in re.findall(r'\[\[(.+?)\]\]', l['text'])]
@@ -98,7 +103,7 @@ class Project:
 
     def _takes(self, specs):
         if not specs:
-            raise SystemExit('the config has no [[takes]]')
+            return {}
         out = {}
         for sp in specs:
             sp = dict(sp)

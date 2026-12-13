@@ -8,3 +8,6 @@ takes/
 .pytest_cache/
 .ruff_cache/
 .mcp.json
+web/node_modules/
+web/dist/
+*.tsbuildinfo

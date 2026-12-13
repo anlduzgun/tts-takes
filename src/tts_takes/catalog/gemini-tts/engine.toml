@@ -1,0 +1,80 @@
+# Google AI Studio / Gemini TTS cloud engine.
+# Runs with zero extra ML dependencies via the official Gemini generateContent AUDIO API.
+name = "gemini-tts"
+title = "Google AI Studio (Gemini TTS)"
+adapter = "adapter:GeminiTTSEngine"
+provider_type = "cloud"
+about = """Expressive cloud speech generation via Google AI Studio (Gemini TTS). Direct tone, pacing, accents,
+and emotion with natural-language style prompts across 30 prebuilt voices, with strong English and Turkish support."""
+languages = ["en-US", "tr-TR", "de-DE", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "pt-BR", "hi-IN", "ar-EG", "multilingual"]
+license = "Google Gemini API Terms of Service (Cloud API)"
+
+[specs]
+params = "Cloud API"
+disk_size = "0 MB (Cloud)"
+ram_min_gb = 0
+speed_note = "~1–3s API latency"
+turkish = "native"
+cloning = false
+style_prompt = true
+multi_speaker = true
+watermark = "SynthID (Google AI)"
+homepage = "https://aistudio.google.com/"
+pricing_note = "Google AI Studio free tier & pay-as-you-go API"
+tags = ["cloud", "style-prompt", "turkish", "30-voices", "ready"]
+
+[auth]
+env_vars = ["GEMINI_API_KEY", "GOOGLE_API_KEY"]
+key_url = "https://aistudio.google.com/apikey"
+privacy_notice = "Text and style instructions are sent to the Google Gemini API (generativelanguage.googleapis.com) to synthesize audio."
+
+[capabilities]
+seed = true
+timings = false
+phonemes = false
+voices = "list"
+reference_from = false
+style_prompt = true
+
+[runtime]
+kind = "builtin"
+python = "3.11"
+packages = []
+module = "urllib.request"
+
+[settings.model]
+default = "gemini-2.5-flash-preview-tts"
+kind = "choice"
+options = [
+  "gemini-2.5-flash-preview-tts",
+  "gemini-2.5-pro-preview-tts",
+  "gemini-3.8-flash-tts",
+  "gemini-3.8-flash-lite-tts",
+]
+help = "Gemini TTS model. Flash is fast and versatile; Pro / 3.8 Flash offer deeper acting nuance."
+
+[settings.voice]
+default = "Charon"
+kind = "voice"
+help = "One of Google AI Studio's 30 prebuilt Gemini voices (e.g. Charon, Kore, Puck, Zephyr, Aoede, Fenrir)."
+
+[settings.style_prompt]
+default = ""
+kind = "text"
+help = "Natural-language voice direction, e.g. 'Speak in a calm, warm science documentary tone with deliberate pacing'."
+
+[settings.temperature]
+default = 1.0
+kind = "range"
+min = 0.0
+max = 2.0
+step = 0.05
+help = "Delivery variation. Lower is steadier; higher gives more expressive takes across re-rolls."
+
+[settings.lang]
+kind = "choice"
+options = ["", "en-US", "tr-TR", "de-DE", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "pt-BR"]
+help = "Optional language hint when a short line could be ambiguous."
+
+[ui]
+order = ["model", "voice", "style_prompt", "temperature", "lang"]

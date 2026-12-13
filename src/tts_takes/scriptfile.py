@@ -83,8 +83,11 @@ class Script:
     def __enter__(self):
         self._lock = self.p.locked()
         self._lock.__enter__()
-        with open(self.path, encoding='utf-8', newline='') as f:
-            self.original = f.read()
+        if os.path.exists(self.path):
+            with open(self.path, encoding='utf-8', newline='') as f:
+                self.original = f.read()
+        else:
+            self.original = ''
         self.nl = '\r\n' if '\r\n' in self.original else '\n'
         self.rows = _rows(self.original)
         return self

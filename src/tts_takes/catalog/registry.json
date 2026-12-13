@@ -1,0 +1,174 @@
+[
+  {
+    "name": "qwen3-tts-mlx",
+    "title": "Qwen3-TTS (MLX)",
+    "provider_type": "local",
+    "availability": "catalog_preview",
+    "about": "High-fidelity multilingual open-weight TTS with native Turkish support, zero-shot voice cloning, and natural prosody optimized for Apple Silicon via mlx-audio.",
+    "languages": ["en", "tr", "zh", "ja", "ko", "de", "fr", "es", "ru", "pt", "it"],
+    "license": "Apache-2.0",
+    "specs": {
+      "params": "0.6B / 1.7B",
+      "disk_size": "~1.5–3.5 GB",
+      "ram_min_gb": 16,
+      "speed_note": "~0.4–1.0x RTF on Apple Silicon (MLX)",
+      "turkish": "native",
+      "cloning": true,
+      "style_prompt": true,
+      "multi_speaker": false,
+      "watermark": "None",
+      "homepage": "https://github.com/Blaizzy/mlx-audio",
+      "tags": ["mlx", "turkish", "voice-clone", "multilingual"]
+    }
+  },
+  {
+    "name": "f5-tts-mlx",
+    "title": "F5-TTS / VoxCPM2 (MLX)",
+    "provider_type": "local",
+    "availability": "catalog_preview",
+    "about": "Flow-matching zero-shot TTS and voice-design family with strong community MLX ports for Apple Silicon and expressive Turkish narration fine-tunes.",
+    "languages": ["en", "tr", "zh", "multilingual"],
+    "license": "MIT",
+    "specs": {
+      "params": "335M–800M",
+      "disk_size": "~1.5–3.0 GB",
+      "ram_min_gb": 16,
+      "speed_note": "~0.6–1.5x RTF on Apple Silicon (MLX)",
+      "turkish": "experimental",
+      "cloning": true,
+      "style_prompt": true,
+      "multi_speaker": false,
+      "watermark": "None",
+      "homepage": "https://github.com/SWivid/F5-TTS",
+      "tags": ["mlx", "voice-clone", "voice-design"]
+    }
+  },
+  {
+    "name": "piper-tts",
+    "title": "Piper TTS (ONNX)",
+    "provider_type": "local",
+    "availability": "catalog_preview",
+    "about": "Ultra-lightweight neural TTS running on CPU with dozens of community voices including Turkish (dfki, fahrettin) and tiny disk footprint.",
+    "languages": ["en", "tr", "de", "es", "fr", "it", "pt", "ru", "30+ languages"],
+    "license": "MIT",
+    "specs": {
+      "params": "15M–60M",
+      "disk_size": "~60 MB / voice",
+      "ram_min_gb": 1,
+      "speed_note": "<0.05x RTF (instant on CPU)",
+      "turkish": "native",
+      "cloning": false,
+      "style_prompt": false,
+      "multi_speaker": false,
+      "watermark": "None",
+      "homepage": "https://github.com/rhasspy/piper",
+      "tags": ["ultra-fast", "cpu", "onnx", "turkish"]
+    }
+  },
+  {
+    "name": "xtts-v2",
+    "title": "Coqui XTTS-v2",
+    "provider_type": "local",
+    "availability": "catalog_preview",
+    "about": "Established 17-language voice cloning model including Turkish. Slower than MLX/ONNX newcomers but widely documented for cross-lingual cloning.",
+    "languages": ["en", "tr", "es", "fr", "de", "it", "pt", "pl", "ru", "nl", "cs", "ar", "zh", "ja", "hu", "ko", "hi"],
+    "license": "CPML (non-commercial) / Coqui License",
+    "specs": {
+      "params": "~460M",
+      "disk_size": "~1.9 GB",
+      "ram_min_gb": 8,
+      "speed_note": "~1.5–3x RTF on Apple Silicon",
+      "turkish": "native",
+      "cloning": true,
+      "style_prompt": false,
+      "multi_speaker": false,
+      "watermark": "None",
+      "homepage": "https://huggingface.co/coqui/XTTS-v2",
+      "tags": ["voice-clone", "turkish", "legacy"]
+    }
+  },
+  {
+    "name": "elevenlabs",
+    "title": "ElevenLabs API",
+    "provider_type": "cloud",
+    "availability": "connector_roadmap",
+    "about": "Commercial cloud TTS with Eleven Multilingual v2 / Flash v2.5, studio voice library, stability/similarity sliders, and professional Turkish support.",
+    "languages": ["en", "tr", "29+ languages"],
+    "license": "ElevenLabs Commercial Terms",
+    "auth": {
+      "env_vars": ["ELEVENLABS_API_KEY"],
+      "key_url": "https://elevenlabs.io/app/settings/api-keys",
+      "privacy_notice": "Text is sent to ElevenLabs API to synthesize audio."
+    },
+    "specs": {
+      "params": "Cloud API",
+      "disk_size": "0 MB (Cloud)",
+      "ram_min_gb": 0,
+      "speed_note": "~0.5–2s API latency",
+      "turkish": "native",
+      "cloning": true,
+      "style_prompt": false,
+      "multi_speaker": false,
+      "watermark": "Optional",
+      "homepage": "https://elevenlabs.io/",
+      "pricing_note": "Character-based subscription",
+      "tags": ["cloud", "turkish", "voice-clone"]
+    }
+  },
+  {
+    "name": "google-cloud-tts",
+    "title": "Google Cloud TTS (Chirp 3)",
+    "provider_type": "cloud",
+    "availability": "connector_roadmap",
+    "about": "Enterprise Google Cloud Text-to-Speech featuring Chirp 3 HD and Journey voices, authenticated via gcloud CLI / ADC or API key.",
+    "languages": ["en", "tr", "40+ languages"],
+    "license": "Google Cloud Terms of Service",
+    "auth": {
+      "env_vars": ["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT"],
+      "key_url": "https://console.cloud.google.com/apis/library/texttospeech.googleapis.com",
+      "privacy_notice": "Text is sent to Google Cloud Text-to-Speech API."
+    },
+    "specs": {
+      "params": "Cloud API",
+      "disk_size": "0 MB (Cloud)",
+      "ram_min_gb": 0,
+      "speed_note": "~0.5–1.5s API latency",
+      "turkish": "native",
+      "cloning": false,
+      "style_prompt": true,
+      "multi_speaker": false,
+      "watermark": "SynthID",
+      "homepage": "https://cloud.google.com/text-to-speech",
+      "pricing_note": "Pay-per-character (Google Cloud billing)",
+      "tags": ["cloud", "gcloud", "turkish", "chirp3"]
+    }
+  },
+  {
+    "name": "openai-tts",
+    "title": "OpenAI Speech (gpt-4o-mini-tts)",
+    "provider_type": "cloud",
+    "availability": "connector_roadmap",
+    "about": "Steerable cloud speech generation with instruction prompts and built-in voices (alloy, ash, ballad, coral, echo, fable, onyx, nova, sage, shimmer).",
+    "languages": ["en", "tr", "multilingual"],
+    "license": "OpenAI API Terms",
+    "auth": {
+      "env_vars": ["OPENAI_API_KEY"],
+      "key_url": "https://platform.openai.com/api-keys",
+      "privacy_notice": "Text is sent to OpenAI Audio API."
+    },
+    "specs": {
+      "params": "Cloud API",
+      "disk_size": "0 MB (Cloud)",
+      "ram_min_gb": 0,
+      "speed_note": "~1–2s API latency",
+      "turkish": "native",
+      "cloning": false,
+      "style_prompt": true,
+      "multi_speaker": false,
+      "watermark": "None",
+      "homepage": "https://platform.openai.com/docs/guides/text-to-speech",
+      "pricing_note": "Token/minute API billing",
+      "tags": ["cloud", "style-prompt", "turkish"]
+    }
+  }
+]

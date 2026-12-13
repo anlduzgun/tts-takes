@@ -7,6 +7,20 @@ about = """Fast, 54 built-in voices in nine languages, has a speed setting. Has 
 reading every time. Gives the timing of every sound, so it supports emphasis, and can read phonemes."""
 languages = ["en-us", "en-gb", "es", "fr-fr", "hi", "it", "ja", "pt-br", "cmn"]
 license = "Apache-2.0 (Kokoro-82M by hexgrad; ONNX conversion by kokoro-onnx, MIT)"
+provider_type = "local"
+
+[specs]
+params = "82M"
+disk_size = "~353 MB"
+ram_min_gb = 2
+speed_note = "~0.1x RTF (sub-second on Apple Silicon)"
+turkish = "none"
+cloning = false
+style_prompt = false
+multi_speaker = false
+watermark = "None"
+homepage = "https://huggingface.co/hexgrad/Kokoro-82M"
+tags = ["fast", "onnx", "voice-blend", "phonemes"]
 
 [capabilities]
 seed = false            # deterministic: a re-roll with a new seed gives nothing new

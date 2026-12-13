@@ -6,6 +6,20 @@ about = """More natural rhythm, English only, slower and larger. Speaks in its b
 reference clip. Every output carries Resemble AI's inaudible Perth watermark. Retired research code since August 2026."""
 languages = ["en"]
 license = "MIT (code and weights)"
+provider_type = "local"
+
+[specs]
+params = "~500M"
+disk_size = "~3.0 GB"
+ram_min_gb = 8
+speed_note = "~2–4x RTF (~7s/line on Apple Silicon)"
+turkish = "none"
+cloning = true
+style_prompt = false
+multi_speaker = false
+watermark = "Perth (inaudible, always on)"
+homepage = "https://github.com/resemble-ai/chatterbox"
+tags = ["expressive", "voice-clone", "pytorch"]
 
 [capabilities]
 seed = true

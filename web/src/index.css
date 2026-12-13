@@ -1,0 +1,214 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --bg: #f4f6fb;
+  --bg-elevated: #ffffff;
+  --bg-input: #ffffff;
+  --bg-subtle: #ebeff7;
+  --bg-hover: #e1e7f3;
+  --border: #d7deec;
+  --border-strong: #b8c2d8;
+  --fg: #0f172a;
+  --fg-muted: #475569;
+  --fg-faint: #64748b;
+  --accent: #4f46e5;
+  --accent-soft: rgba(79, 70, 229, 0.11);
+  --accent-fg: #ffffff;
+  --local: #059669;
+  --local-soft: rgba(5, 150, 105, 0.12);
+  --cloud: #0284c7;
+  --cloud-soft: rgba(2, 132, 199, 0.12);
+  --warn: #d97706;
+  --warn-soft: rgba(217, 119, 6, 0.13);
+  /* Star / favourite: gold fill, distinct from --warn (over-max warnings) */
+  --star: #ca8a04;
+  --danger: #e11d48;
+  --danger-soft: rgba(225, 29, 72, 0.12);
+  --wave-base: #b9c2d6;
+  --wave-prog: #4f46e5;
+}
+
+.dark {
+  color-scheme: dark;
+  --bg: #090a0e;
+  --bg-elevated: #11131a;
+  --bg-input: #090a0e;
+  --bg-subtle: #161923;
+  --bg-hover: #1e2230;
+  --border: #232737;
+  --border-strong: #32384e;
+  --fg: #f3f4f8;
+  --fg-muted: #9aa2b8;
+  --fg-faint: #677088;
+  --accent: #6366f1;
+  --accent-soft: rgba(99, 102, 241, 0.16);
+  --accent-fg: #ffffff;
+  --local: #34d399;
+  --local-soft: rgba(52, 211, 153, 0.14);
+  --cloud: #38bdf8;
+  --cloud-soft: rgba(56, 189, 248, 0.14);
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.14);
+  --star: #facc15;
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.14);
+  --wave-base: #3a425a;
+  --wave-prog: #818cf8;
+}
+
+* {
+  border-color: var(--border);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+}
+
+.font-mono {
+  font-family: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Shimmer placeholder for running synthesis rows: <div class="tt-shimmer h-8 rounded" /> */
+@keyframes tt-shimmer {
+  0% {
+    background-position: -400px 0;
+  }
+  100% {
+    background-position: 400px 0;
+  }
+}
+
+.tt-shimmer {
+  background: linear-gradient(90deg, var(--bg-subtle) 0%, var(--bg-hover) 50%, var(--bg-subtle) 100%);
+  background-size: 800px 100%;
+  animation: tt-shimmer 1.4s linear infinite;
+}
+
+/* Component classes live in a layer so Tailwind utilities can still override them */
+@layer components {
+  /* Keyboard hint chip: <kbd class="tt-kbd">⌘K</kbd> */
+  .tt-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.35rem;
+    height: 1.2rem;
+    padding: 0 0.3rem;
+    border-radius: 0.3rem;
+    background: var(--bg-subtle);
+    color: var(--fg-faint);
+    box-shadow: inset 0 -1px 0 var(--border-strong);
+    font-family: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  /* Section label: 11px uppercase, faint */
+  .tt-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--fg-faint);
+  }
+
+  /* Small pulsing activity dot (running notebook / job) */
+  .tt-pulse-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--accent);
+    animation: tt-pulse-dot 1.2s ease-in-out infinite;
+  }
+}
+
+/* Consistent keyboard focus ring (mouse clicks don't show it) */
+@layer base {
+  :where(button, a, [role="button"], input[type="checkbox"], summary):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Toasts */
+@keyframes tt-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.tt-toast-in {
+  animation: tt-toast-in 160ms ease-out;
+}
+
+/* Shrinking countdown bar; set animation-duration inline to the toast ttl */
+@keyframes tt-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.tt-countdown {
+  transform-origin: left center;
+  animation-name: tt-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+/* Small pulsing activity dot (running notebook / job) */
+@keyframes tt-pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tt-shimmer,
+  .tt-pulse-dot,
+  .tt-toast-in {
+    animation: none;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--fg-faint);
+}
