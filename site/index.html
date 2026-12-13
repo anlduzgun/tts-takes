@@ -1,0 +1,755 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>tts-takes · The Jupyter Notebook for Voice</title>
+  <meta name="description" content="A local-first Audio Lab: run open-source and cloud TTS models side by side in notebook cells, compare takes on a shared time axis with level-matched A/B and timed listening notes, work with AI agents over MCP, and export the picks with a manifest.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#090a0e">
+  <link rel="canonical" href="https://anlduzgun.github.io/tts-takes/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="tts-takes · The Jupyter Notebook for Voice">
+  <meta property="og:description" content="Run local and cloud TTS models side by side in notebook cells, compare takes by ear, collaborate with AI agents over MCP, and export the picks.">
+  <meta property="og:url" content="https://anlduzgun.github.io/tts-takes/">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <script>
+    // Apply the saved theme before first paint (no flash). Dark Studio is the default.
+    try {
+      if (localStorage.getItem('tts-takes-site-theme') === 'light') document.documentElement.dataset.theme = 'light';
+    } catch (e) { /* storage unavailable: keep the default */ }
+  </script>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <!-- Icon sprite (lucide-style strokes, 24px grid) -->
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .5C5.73.5.5 5.74.5 12.02c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.27-.01-1-.02-1.96-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.41-5.26 5.69.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.53 11.53 0 0 0 23.5 12.02C23.5 5.74 18.27.5 12 .5Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7Z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M7 4.6v14.8a1 1 0 0 0 1.52.85l12.1-7.4a1 1 0 0 0 0-1.7L8.52 3.75A1 1 0 0 0 7 4.6Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect fill="currentColor" stroke="none" x="6" y="4" width="4" height="16" rx="1"/><rect fill="currentColor" stroke="none" x="14" y="4" width="4" height="16" rx="1"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11 3.5 12.6 8a2 2 0 0 0 1.2 1.2L18.5 11l-4.7 1.7a2 2 0 0 0-1.2 1.2L11 18.5 9.4 14a2 2 0 0 0-1.2-1.2L3.5 11l4.7-1.7A2 2 0 0 0 9.4 8Z"/><path d="M19 3v4M21 5h-4"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="2.5"/><path d="M12 8V4.5M9.5 4.5h5M9 13.5v1.5M15 13.5v1.5M2 13v3M22 13v3"/></symbol>
+    <symbol id="i-fork" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="5" r="2"/><circle cx="12" cy="19" r="2"/><path d="M6 7v1a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7M12 11v6"/></symbol>
+    <symbol id="i-cells" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="6" rx="1.5"/><rect x="3.5" y="13" width="17" height="7.5" rx="1.5"/><path d="M7 6.5h6M7 16.75h3"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 10.5v3M6 7v10M10 3.5v17M14 8v8M18 5.5v13M22 10.5v3"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/><path d="M7.5 8.5h9M7.5 12.5h5"/></symbol>
+    <symbol id="i-package" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="m3 8 9 5 9-5M12 13v8M7.5 5.5l9 5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5Z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 20 6v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6Z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></symbol>
+    <symbol id="i-box-off" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="m3 8 9 5 9-5M12 13v8"/><path d="M3 3l18 18"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-5-6-5M12 19h8"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M21.5 20a6.5 6.5 0 0 0-3.5-5.8"/></symbol>
+    <symbol id="i-script" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+    <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 3.5h12v17l-6-4-6 4Z"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></symbol>
+    <symbol id="i-brief" viewBox="0 0 24 24"><rect x="8" y="2.5" width="8" height="4" rx="1"/><path d="M16 4.5h2a2 2 0 0 1 2 2V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2h2M8 12h8M8 16h5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></symbol>
+    <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H8a5 5 0 1 1 1.1-9.88A6 6 0 0 1 20.5 11.2 4 4 0 0 1 17.5 19Z"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-hd" viewBox="0 0 24 24"><path d="M22 12H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11ZM6 16h.01M10 16h.01"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M3 21v-5h5"/></symbol>
+  </svg>
+
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="tts-takes, back to top">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect class="bm-bg" width="32" height="32" rx="7"/>
+          <g stroke-linecap="round" stroke-width="2.4">
+            <path class="bm-faint" d="M7 14v4"/><path class="bm-soft" d="M11.5 10v12"/><path class="bm-strong" d="M16 7v18"/><path class="bm-soft" d="M20.5 11.5v9"/><path class="bm-faint" d="M25 14.5v3"/>
+          </g>
+        </svg>
+        <span class="brand-name">tts-takes</span>
+        <span class="pill pill-version">v0.5</span>
+      </a>
+
+      <nav class="site-nav" id="site-nav" aria-label="Primary">
+        <a href="#notebook">Notebook</a>
+        <a href="#features">Features</a>
+        <a href="#model-hub">Model Hub</a>
+        <a href="#agents">Agents &amp; MCP</a>
+        <a href="#install">Install</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="btn btn-secondary btn-sm" href="https://github.com/anlduzgun/tts-takes" rel="noopener">
+          <svg class="ic"><use href="#i-github"/></svg><span>GitHub</span>
+        </a>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch to Light Studio" title="Switch to Light Studio">
+          <svg class="ic ic-theme-dark"><use href="#i-sun"/></svg>
+          <svg class="ic ic-theme-light"><use href="#i-moon"/></svg>
+        </button>
+        <button class="icon-btn nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
+          <svg class="ic ic-open"><use href="#i-menu"/></svg>
+          <svg class="ic ic-close"><use href="#i-x"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ============================== HERO ============================== -->
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero-grid" aria-hidden="true"></div>
+      <div class="wrap hero-copy">
+        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Local-first · Open source · MIT License</p>
+        <h1 id="hero-title">The Jupyter Notebook for&nbsp;Voice.</h1>
+        <p class="lede">
+          Run open-source and cloud TTS models side by side in notebook cells, compare takes with level-matched gapless A/B
+          and timed listening notes, bring in AI agents over MCP, and export the picks with a manifest.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#install">Get Started <svg class="ic"><use href="#i-arrow"/></svg></a>
+          <a class="btn btn-secondary" href="https://github.com/anlduzgun/tts-takes" rel="noopener"><svg class="ic"><use href="#i-github"/></svg>View on GitHub</a>
+        </div>
+        <div class="cmd-pill">
+          <span class="cmd-prompt" aria-hidden="true">$</span>
+          <code id="hero-install">git clone https://github.com/anlduzgun/tts-takes &amp;&amp; cd tts-takes &amp;&amp; uv tool install --python 3.11 --editable .</code>
+          <button class="copy-btn" type="button" data-copy-target="#hero-install" aria-label="Copy install command">
+            <svg class="ic ic-copy"><use href="#i-copy"/></svg><svg class="ic ic-done"><use href="#i-check"/></svg><span class="copy-label">Copy</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ===================== Interactive Studio preview ===================== -->
+      <div class="wrap wrap-wide studio-wrap">
+        <figure class="studio" id="notebook" aria-label="Interactive preview of the tts-takes Audio Lab: the Voice Exploration notebook">
+          <div class="studio-bar">
+            <div class="studio-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="studio-brand">
+              <svg class="ic ic-sm accent"><use href="#i-wave"/></svg>
+              <strong>tts-takes</strong><span class="faint">· Audio Lab</span>
+            </div>
+            <div class="studio-nav" aria-hidden="true">
+              <span class="is-active"><svg class="ic ic-xs"><use href="#i-layers"/></svg>Workspace</span>
+              <span><svg class="ic ic-xs"><use href="#i-package"/></svg>Model Hub</span>
+              <span><svg class="ic ic-xs"><use href="#i-bookmark"/></svg>Presets</span>
+              <span><svg class="ic ic-xs"><use href="#i-settings"/></svg>Settings</span>
+            </div>
+            <div class="studio-status">
+              <span class="engine-pill" title="Two local engines loaded"><span class="dot dot-local" aria-hidden="true"></span>2 local</span>
+              <kbd class="kbd">⌘K</kbd>
+            </div>
+          </div>
+
+          <div class="studio-body">
+            <aside class="studio-side" aria-hidden="true">
+              <div class="side-label">Audio Notebooks</div>
+              <div class="side-item is-active"><svg class="ic ic-xs"><use href="#i-cells"/></svg><span>Voice Exploration</span><span class="pulse-dot" data-run-dot hidden></span><span class="side-count">3</span></div>
+              <div class="side-label">Production &amp; Files</div>
+              <div class="side-item"><svg class="ic ic-xs"><use href="#i-script"/></svg><span>Production Script</span><span class="side-count">6</span></div>
+              <div class="side-item"><svg class="ic ic-xs"><use href="#i-users"/></svg><span>Voice Cast</span><span class="side-count">4</span></div>
+              <div class="side-item"><svg class="ic ic-xs"><use href="#i-mic"/></svg><span>Reference Audio</span><span class="side-count">2</span></div>
+              <div class="side-item"><svg class="ic ic-xs"><use href="#i-export"/></svg><span>Exports</span></div>
+              <div class="side-foot">
+                <span class="mono faint">~/narration/starlight</span>
+              </div>
+            </aside>
+
+            <div class="studio-main" data-studio>
+              <div class="nb-head">
+                <div class="nb-title">
+                  <h2 class="nb-name">Voice Exploration</h2>
+                  <code class="nb-file">voice-exploration.lab.json</code>
+                </div>
+                <div class="nb-meta mono"><span data-output-count>3 outputs</span> · <span class="saved"><svg class="ic ic-xs"><use href="#i-check"/></svg>saved</span></div>
+              </div>
+
+              <div class="nb-cells">
+                <!-- Cell 1 · Markdown -->
+                <article class="cell" aria-label="Cell 1, Markdown direction brief">
+                  <div class="cell-gutter mono" aria-hidden="true">[1]</div>
+                  <div class="cell-card">
+                    <header class="cell-head">
+                      <span class="cell-kind">Markdown</span>
+                      <span class="cell-title">Direction brief</span>
+                    </header>
+                    <div class="cell-md">
+                      <p><strong>Documentary narration</strong> · calm, unhurried pacing, slight pause before <em>“sun”</em> · target −18&nbsp;LUFS</p>
+                    </div>
+                  </div>
+                </article>
+
+                <!-- Cell 2 · Synthesis -->
+                <article class="cell" aria-label="Cell 2, Synthesis run matrix">
+                  <div class="cell-gutter mono" aria-hidden="true">[2]</div>
+                  <div class="cell-card">
+                    <header class="cell-head">
+                      <span class="cell-kind kind-synth">Synthesis</span>
+                      <span class="cell-title">Run matrix</span>
+                      <span class="cell-status mono" data-run-status aria-live="polite"></span>
+                      <span class="cell-actions">
+                        <button class="btn btn-ghost btn-xs" type="button" data-brief title="Copy a Markdown brief of this cell for any agent">
+                          <svg class="ic ic-xs ic-copy"><use href="#i-brief"/></svg><svg class="ic ic-xs ic-done"><use href="#i-check"/></svg><span class="copy-label">Brief</span>
+                        </button>
+                        <button class="btn btn-primary btn-xs" type="button" data-run title="Run cell (Shift+Enter)">
+                          <svg class="ic ic-xs"><use href="#i-sparkles"/></svg>Run <kbd class="kbd kbd-on-accent">⇧↵</kbd>
+                        </button>
+                      </span>
+                    </header>
+
+                    <div class="narration" tabindex="0" role="textbox" aria-readonly="true" aria-multiline="true" aria-label="Narration text. Press Shift+Enter to run the cell." data-narration>
+                      Every star is a <mark class="emph">[[sun]]</mark>, and most of them burn far beyond our sight.
+                    </div>
+                    <div class="narration-meta mono">
+                      <span>14 words · ~4.2s <span class="faint">/ max 5.0s</span></span>
+                      <span class="faint hide-sm"><kbd class="kbd">⌘E</kbd> wrap [[emphasis]]</span>
+                    </div>
+
+                    <div class="targets" role="list" aria-label="Voice targets">
+                      <span class="target" role="listitem"><span class="dot dot-local" aria-hidden="true"></span>Kokoro · <b>am_adam</b></span>
+                      <span class="target" role="listitem"><span class="dot dot-local" aria-hidden="true"></span>Chatterbox · <b>calm</b></span>
+                      <span class="target" role="listitem"><span class="dot dot-local" aria-hidden="true"></span>Piper · <b>tr_TR</b></span>
+                      <span class="target" role="listitem"><span class="dot dot-cloud" aria-hidden="true"></span>Gemini TTS · <b>Charon</b></span>
+                      <span class="target target-add" aria-hidden="true"><svg class="ic ic-xs"><use href="#i-plus"/></svg>Voice sweep</span>
+                    </div>
+
+                    <div class="outputs" data-outputs>
+                      <noscript><p class="noscript">Turn on JavaScript to see the interactive waveforms.</p></noscript>
+                    </div>
+                  </div>
+                </article>
+
+                <!-- Cell 3 · Blind A/B Arena -->
+                <article class="cell" aria-label="Cell 3, Blind A/B Arena">
+                  <div class="cell-gutter mono" aria-hidden="true">[3]</div>
+                  <div class="cell-card">
+                    <header class="cell-head">
+                      <span class="cell-kind kind-arena">Blind A/B Arena</span>
+                      <span class="cell-title">Line [01] · shuffled</span>
+                      <span class="cell-actions">
+                        <button class="btn btn-ghost btn-xs" type="button" data-arena-shuffle title="Shuffle the candidates and start a new round">
+                          <svg class="ic ic-xs"><use href="#i-shuffle"/></svg>New round
+                        </button>
+                      </span>
+                    </header>
+                    <div class="arena" data-arena>
+                      <div class="cand" data-cand="a">
+                        <div class="cand-head">
+                          <span class="cand-letter">A</span>
+                          <span class="cand-name" data-cand-name>Candidate A</span>
+                          <span class="cand-badge" data-cand-badge hidden></span>
+                        </div>
+                        <button class="cand-wave" type="button" data-cand-play aria-label="Play candidate A">
+                          <canvas data-cand-canvas aria-hidden="true"></canvas>
+                        </button>
+                        <div class="cand-foot">
+                          <span class="mono faint" data-cand-meta>level-matched · settings hidden</span>
+                          <button class="btn btn-secondary btn-xs" type="button" data-vote="a" aria-pressed="false">Vote A</button>
+                        </div>
+                      </div>
+                      <div class="cand" data-cand="b">
+                        <div class="cand-head">
+                          <span class="cand-letter">B</span>
+                          <span class="cand-name" data-cand-name>Candidate B</span>
+                          <span class="cand-badge" data-cand-badge hidden></span>
+                        </div>
+                        <button class="cand-wave" type="button" data-cand-play aria-label="Play candidate B">
+                          <canvas data-cand-canvas aria-hidden="true"></canvas>
+                        </button>
+                        <div class="cand-foot">
+                          <span class="mono faint" data-cand-meta>level-matched · settings hidden</span>
+                          <button class="btn btn-secondary btn-xs" type="button" data-vote="b" aria-pressed="false">Vote B</button>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="arena-foot">
+                      <button class="btn btn-ghost btn-xs" type="button" data-reveal aria-pressed="false">
+                        <svg class="ic ic-xs"><use href="#i-eye"/></svg><span data-reveal-label>Reveal models</span>
+                      </button>
+                      <span class="arena-status" data-arena-status aria-live="polite">Listen to both, then vote. Models stay hidden until you reveal them.</span>
+                    </div>
+                  </div>
+                </article>
+              </div>
+
+              <!-- Transport bar -->
+              <div class="transport" role="group" aria-label="Transport" data-transport>
+                <button class="tp-play" type="button" data-tp-play aria-label="Play">
+                  <svg class="ic ic-play"><use href="#i-play"/></svg><svg class="ic ic-pause"><use href="#i-pause"/></svg>
+                </button>
+                <div class="tp-ab" role="group" aria-label="A/B slot">
+                  <button type="button" data-slot="a" aria-pressed="true" title="Slot A">A</button>
+                  <button type="button" data-slot="b" aria-pressed="false" title="Slot B: use Compare A/B, or Shift-click Play on a take" disabled>B</button>
+                </div>
+                <div class="tp-track">
+                  <span class="tp-name" data-tp-name>#1 chatterbox-calm</span>
+                  <span class="tp-time mono" data-tp-time>0:00.00 / 0:04.18</span>
+                </div>
+                <div class="tp-loop mono" data-tp-loop hidden>
+                  <svg class="ic ic-xs"><use href="#i-repeat"/></svg><span data-tp-loop-label></span>
+                  <button type="button" class="tp-loop-x" data-tp-loop-clear aria-label="Clear loop"><svg class="ic ic-xs"><use href="#i-x"/></svg></button>
+                </div>
+                <div class="tp-speed" role="group" aria-label="Playback speed">
+                  <button type="button" data-speed="0.75" aria-pressed="false">0.75×</button>
+                  <button type="button" data-speed="1" aria-pressed="true">1×</button>
+                  <button type="button" data-speed="1.25" aria-pressed="false">1.25×</button>
+                </div>
+                <div class="tp-level mono" title="Every take is played at the same integrated loudness (ITU-R BS.1770)">
+                  <svg class="ic ic-xs"><use href="#i-gauge"/></svg>
+                  <span class="hide-sm">Level-matched</span> <b>−18 LUFS</b> <span class="tp-gain" data-tp-gain>+0.0 dB</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </figure>
+        <p class="studio-caption">
+          <span class="caption-dot" aria-hidden="true"></span>
+          Interactive preview. Play the timed note, drag across a waveform to loop a phrase, try <b>Compare A/B</b>,
+          <b>Try fix</b> and the blind arena. Visuals only: no audio plays on this page.
+        </p>
+      </div>
+    </section>
+
+    <!-- ============================== FEATURES ============================== -->
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <header class="section-head">
+          <p class="kicker mono">Features</p>
+          <h2 id="features-title">Made for choosing by ear.</h2>
+          <p class="section-lede">Speech models are uneven: the same line comes out natural in one take and rushed in the next. tts-takes does what a voice director does: record a few takes, listen closely, keep the best.</p>
+        </header>
+
+        <div class="bento">
+          <article class="feature">
+            <div class="feature-top"><span class="feature-icon"><svg class="ic"><use href="#i-cells"/></svg></span><span class="feature-num mono">01</span></div>
+            <h3>Jupyter-style Audio Notebooks</h3>
+            <p>Mix <code>Markdown</code> briefs, multi-model <code>Synthesis</code> cells (<kbd class="kbd">⇧↵</kbd>) and shuffled <code>Blind A/B Arena</code> cells in plain <code>.lab.json</code> files. Fork any take, follow its lineage tree and diff chips, then <b>Promote to Script</b> in one click.</p>
+            <div class="chips"><span class="chip">notebooks/*.lab.json</span><span class="chip">Tweak &amp; Fork</span><span class="chip">Promote to Script</span></div>
+          </article>
+          <article class="feature">
+            <div class="feature-top"><span class="feature-icon"><svg class="ic"><use href="#i-wave"/></svg></span><span class="feature-num mono">02</span></div>
+            <h3>Instrument-grade listening</h3>
+            <p>High-DPI <code>&lt;canvas&gt;</code> waveforms on a shared time axis. BS.1770 loudness matching, so the louder take doesn’t win for being louder, an 8&nbsp;ms gapless A/B crossfade, and pitch-preserving <span class="mono">0.75×–1.5×</span> speed via WSOLA in a Web Worker.</p>
+            <div class="chips"><span class="chip">ITU-R BS.1770</span><span class="chip">8 ms crossfade</span><span class="chip">WSOLA</span></div>
+          </article>
+          <article class="feature">
+            <div class="feature-top"><span class="feature-icon"><svg class="ic"><use href="#i-note"/></svg></span><span class="feature-num mono">03</span></div>
+            <h3>Timed listening notes <kbd class="kbd">N</kbd></h3>
+            <p>Drag across any waveform to loop a phrase, press <kbd class="kbd">N</kbd> and write what you hear. Notes keep exact <code>start_s–end_s</code> timestamps, travel with the take when it’s promoted to the script, and connected agents can read them.</p>
+            <div class="chips"><span class="chip">drag to loop</span><span class="chip">start_s–end_s</span><span class="chip">listening_notes</span></div>
+          </article>
+          <article class="feature">
+            <div class="feature-top"><span class="feature-icon"><svg class="ic"><use href="#i-package"/></svg></span><span class="feature-num mono">04</span></div>
+            <h3>No bundled weights · one-click Model Hub</h3>
+            <p>tts-takes ships with no model weights. Local engines download into one central <code>~/.tts-takes/models/</code> folder only after you confirm size, license and destination. Cancel at any point without partial files, see real disk use, uninstall cleanly.</p>
+            <div class="chips"><span class="chip">~/.tts-takes/models/</span><span class="chip">SHA-256 checked</span><span class="chip">Cancel</span></div>
+          </article>
+          <article class="feature">
+            <div class="feature-top"><span class="feature-icon"><svg class="ic"><use href="#i-bot"/></svg></span><span class="feature-num mono">05</span></div>
+            <h3>Human + agent collaboration</h3>
+            <p>Connect Claude Code, Codex CLI, Antigravity, Cursor or Gemini CLI once with <code>tts-takes mcp</code>. Agents read your notes, cut WAV slices with <code>slice_audio</code>, propose forks and critiques, live in your open tab. <b>The agent proposes, you decide.</b></p>
+            <div class="chips"><span class="chip">global MCP server</span><span class="chip">slice_audio</span><span class="chip">add_critique</span></div>
+          </article>
+          <article class="feature">
+            <div class="feature-top"><span class="feature-icon"><svg class="ic"><use href="#i-folder"/></svg></span><span class="feature-num mono">06</span></div>
+            <h3>Plain files you own</h3>
+            <p>No lock-in. Every project is readable <code>.wav</code>, <code>.json</code>, <code>lines/*.md</code>, <code>notebooks/*.lab.json</code> and an append-only <code>log.jsonl</code>, plus an export <code>manifest.json</code> with durations and loudness gain. Optional Obsidian <code>vault_note</code> summaries.</p>
+            <div class="chips"><span class="chip">manifest.json</span><span class="chip">log.jsonl</span><span class="chip">vault_note</span></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== MODEL HUB ============================== -->
+    <section class="section section-alt" id="model-hub" aria-labelledby="hub-title">
+      <div class="wrap">
+        <header class="section-head">
+          <p class="kicker mono">Model Hub</p>
+          <h2 id="hub-title">Local and cloud engines, compared honestly.</h2>
+          <p class="section-lede">Every engine below runs in the same notebook cell, on the same time axis, at the same loudness. Local engines stay on your machine; cloud providers stay off until you add a key and opt in.</p>
+        </header>
+
+        <div class="hub-toolbar">
+          <div class="seg" role="tablist" aria-label="Filter engines" data-hub-tabs>
+            <button type="button" role="tab" id="hub-tab-all" aria-selected="true" aria-controls="hub-panel" data-filter="all">All</button>
+            <button type="button" role="tab" id="hub-tab-local" aria-selected="false" aria-controls="hub-panel" data-filter="local" tabindex="-1">Local · Open</button>
+            <button type="button" role="tab" id="hub-tab-cloud" aria-selected="false" aria-controls="hub-panel" data-filter="cloud" tabindex="-1">Cloud · Opt-in</button>
+            <button type="button" role="tab" id="hub-tab-cloning" aria-selected="false" aria-controls="hub-panel" data-filter="cloning" tabindex="-1">Cloning</button>
+            <button type="button" role="tab" id="hub-tab-style" aria-selected="false" aria-controls="hub-panel" data-filter="style" tabindex="-1">Style prompt</button>
+          </div>
+          <span class="hub-count mono" data-hub-count aria-live="polite">5 of 5 engines</span>
+        </div>
+
+        <div class="hub-panel" id="hub-panel" role="tabpanel" aria-labelledby="hub-tab-all">
+          <table class="hub-table">
+            <caption class="sr-only">Engines in the tts-takes catalog with size, voices, languages and license</caption>
+            <thead>
+              <tr>
+                <th scope="col">Engine</th>
+                <th scope="col">Type</th>
+                <th scope="col">Params</th>
+                <th scope="col">Disk</th>
+                <th scope="col">Voices · languages</th>
+                <th scope="col">Good at</th>
+                <th scope="col">Runs on</th>
+                <th scope="col">License</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-tags="local">
+                <th scope="row"><span class="eng-name">Kokoro 82M <span class="faint">(ONNX)</span></span><code class="eng-id">kokoro</code></th>
+                <td data-label="Type"><span class="badge badge-local">Local</span></td>
+                <td data-label="Params" class="mono">82M</td>
+                <td data-label="Disk" class="mono">~353 MB</td>
+                <td data-label="Voices · languages">54 voices · 9 languages</td>
+                <td data-label="Good at">Fast, voice blends, phoneme timings for exact emphasis</td>
+                <td data-label="Runs on">CPU · Apple Silicon, sub-second</td>
+                <td data-label="License" class="mono">Apache-2.0</td>
+              </tr>
+              <tr data-tags="local cloning">
+                <th scope="row"><span class="eng-name">Chatterbox <span class="faint">(Resemble AI)</span></span><code class="eng-id">chatterbox</code></th>
+                <td data-label="Type"><span class="badge badge-local">Local</span></td>
+                <td data-label="Params" class="mono">~500M</td>
+                <td data-label="Disk" class="mono">~3.0 GB</td>
+                <td data-label="Voices · languages">Zero-shot voice clone from a ~10&nbsp;s clip · English</td>
+                <td data-label="Good at">Natural rhythm, seeds, Perth watermark always on</td>
+                <td data-label="Runs on">MPS · CUDA · 8&nbsp;GB RAM</td>
+                <td data-label="License" class="mono">MIT</td>
+              </tr>
+              <tr data-tags="local">
+                <th scope="row"><span class="eng-name">Piper TTS <span class="faint">(ONNX)</span></span><code class="eng-id">piper</code></th>
+                <td data-label="Type"><span class="badge badge-local">Local</span></td>
+                <td data-label="Params" class="mono">15M–60M</td>
+                <td data-label="Disk" class="mono">~126 MB <span class="faint cell-sub">TR + EN starter</span></td>
+                <td data-label="Voices · languages">Native Turkish + English voices</td>
+                <td data-label="Good at">Tiny, deterministic, instant</td>
+                <td data-label="Runs on">Any CPU, instant</td>
+                <td data-label="License" class="mono">GPL-3.0 <span class="faint cell-sub">1.3+ · voices MIT/CC</span></td>
+              </tr>
+              <tr data-tags="local style">
+                <th scope="row"><span class="eng-name">Qwen3-TTS <span class="faint">(MLX)</span></span><code class="eng-id">qwen3-tts</code></th>
+                <td data-label="Type"><span class="badge badge-local">Local</span></td>
+                <td data-label="Params" class="mono">0.6B / 1.7B</td>
+                <td data-label="Disk" class="mono">~1.3 GB <span class="faint cell-sub">4-bit MLX</span></td>
+                <td data-label="Voices · languages">9 speakers · 10 languages + TR β</td>
+                <td data-label="Good at">Style prompts and VoiceDesign</td>
+                <td data-label="Runs on">Apple Silicon only · 8&nbsp;GB RAM</td>
+                <td data-label="License" class="mono">Apache-2.0</td>
+              </tr>
+              <tr data-tags="cloud style">
+                <th scope="row"><span class="eng-name">Gemini TTS <span class="faint">(Google AI Studio)</span></span><code class="eng-id">gemini-tts</code></th>
+                <td data-label="Type"><span class="badge badge-cloud">Cloud · opt-in</span></td>
+                <td data-label="Params" class="mono">Cloud API</td>
+                <td data-label="Disk" class="mono">0 MB</td>
+                <td data-label="Voices · languages">30 voices · multilingual incl. Turkish</td>
+                <td data-label="Good at">Natural-language style prompts, multi-speaker</td>
+                <td data-label="Runs on">Google API · ~1–3&nbsp;s · key in macOS Keychain, explicit consent</td>
+                <td data-label="License" class="mono">Gemini API terms</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="hub-empty" data-hub-empty hidden>No engine matches this filter.</p>
+        </div>
+
+        <div class="callout">
+          <div class="callout-item">
+            <svg class="ic"><use href="#i-layers"/></svg>
+            <div><h3>Isolated environments</h3><p>Each engine gets its own <code>uv</code> environment in <code>~/.tts-takes/engines/&lt;name&gt;/</code>, so engines that need different numpy versions never clash.</p></div>
+          </div>
+          <div class="callout-item">
+            <svg class="ic"><use href="#i-hd"/></svg>
+            <div><h3>One model store</h3><p>All weights live in <code>~/.tts-takes/models/</code>. Move it in <b>Settings → Model Storage</b> or with <code>TTS_TAKES_MODELS_DIR</code>.</p></div>
+          </div>
+          <div class="callout-item">
+            <svg class="ic"><use href="#i-refresh"/></svg>
+            <div><h3>Earlier downloads reused</h3><p>Kokoro files in <code>~/.cache/tts-takes/kokoro</code> and Chatterbox in the Hugging Face cache are found and never downloaded again.</p></div>
+          </div>
+          <div class="callout-item">
+            <svg class="ic"><use href="#i-clock"/></svg>
+            <div><h3>Idle auto-unload</h3><p>One process per engine keeps its model loaded for the page, agents and the terminal, and frees the memory after 3 minutes without use.</p></div>
+          </div>
+        </div>
+        <p class="footnote">Planned connectors, shown as <em>Planned</em> in Model Hub: ElevenLabs, OpenAI Speech and Google Cloud TTS. Specs are from the engine catalog in <a href="https://github.com/anlduzgun/tts-takes/tree/main/src/tts_takes/catalog" rel="noopener"><code>src/tts_takes/catalog/</code></a>; check each model’s license before shipping.</p>
+      </div>
+    </section>
+
+    <!-- ============================== AGENTS & MCP ============================== -->
+    <section class="section" id="agents" aria-labelledby="agents-title">
+      <div class="wrap">
+        <header class="section-head">
+          <p class="kicker mono">Agents &amp; MCP</p>
+          <h2 id="agents-title">The agent proposes. You decide.</h2>
+          <p class="section-lede">Agents can’t hear. They work from your timed notes, the takes’ measurements and short audio slices, and say so. They fork candidates and leave critiques; they never overwrite or pick a take unless you ask.</p>
+        </header>
+
+        <div class="agents-grid">
+          <ol class="loop">
+            <li class="loop-step">
+              <span class="loop-num mono">1</span>
+              <div>
+                <h3>You leave a timed note</h3>
+                <p>Drag across a waveform to loop the phrase and press <kbd class="kbd">N</kbd>: <em>“Slight rush on ‘sun’, add a breath before it.”</em></p>
+              </div>
+            </li>
+            <li class="loop-step">
+              <span class="loop-num mono">2</span>
+              <div>
+                <h3>The agent reads it over MCP</h3>
+                <p><code>listening_notes</code> and <code>read_notebook</code> return your notes with timestamps, audio paths, settings and measurements.</p>
+              </div>
+            </li>
+            <li class="loop-step">
+              <span class="loop-num mono">3</span>
+              <div>
+                <h3>It slices, forks and critiques</h3>
+                <p><code>slice_audio</code> cuts the moment into a short WAV for an audio-capable model; <code>fork_notebook_output</code> proposes a candidate; <code>add_critique</code> posts a structured suggestion.</p>
+              </div>
+            </li>
+            <li class="loop-step">
+              <span class="loop-num mono">4</span>
+              <div>
+                <h3>The Studio updates live</h3>
+                <p>The open page reloads without stopping playback. Compare A/B with the parent, then click <b>Try fix</b> or dismiss with <b>×</b>.</p>
+              </div>
+            </li>
+          </ol>
+
+          <div class="connect card">
+            <div class="connect-head">
+              <svg class="ic accent"><use href="#i-bot"/></svg>
+              <h3>Connect once</h3>
+              <span class="pill">every project</span>
+            </div>
+            <p class="connect-sub"><code>tts-takes mcp</code> without a config serves every project on your list.</p>
+
+            <div class="seg seg-sm" role="tablist" aria-label="Agent client" data-tabs="connect">
+              <button type="button" role="tab" id="ct-claude" aria-selected="true" aria-controls="cp-claude">Claude Code</button>
+              <button type="button" role="tab" id="ct-codex" aria-selected="false" aria-controls="cp-codex" tabindex="-1">Codex CLI</button>
+              <button type="button" role="tab" id="ct-json" aria-selected="false" aria-controls="cp-json" tabindex="-1">Antigravity / Cursor / Gemini CLI</button>
+            </div>
+
+            <div class="tabpanel" role="tabpanel" id="cp-claude" aria-labelledby="ct-claude">
+              <p class="panel-hint">Run once in a terminal (user scope: every folder):</p>
+              <div class="codeblock">
+                <pre><code id="snip-claude">claude mcp add --scope user tts-takes -- "$(which tts-takes)" mcp</code></pre>
+                <button class="copy-btn" type="button" data-copy-target="#snip-claude" aria-label="Copy Claude Code command"><svg class="ic ic-copy"><use href="#i-copy"/></svg><svg class="ic ic-done"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+              </div>
+            </div>
+            <div class="tabpanel" role="tabpanel" id="cp-codex" aria-labelledby="ct-codex" hidden>
+              <p class="panel-hint">Run once in a terminal:</p>
+              <div class="codeblock">
+                <pre><code id="snip-codex">codex mcp add tts-takes -- "$(which tts-takes)" mcp</code></pre>
+                <button class="copy-btn" type="button" data-copy-target="#snip-codex" aria-label="Copy Codex CLI command"><svg class="ic ic-copy"><use href="#i-copy"/></svg><svg class="ic ic-done"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+              </div>
+              <p class="panel-hint">Or add to <code>~/.codex/config.toml</code>:</p>
+              <div class="codeblock">
+                <pre><code id="snip-codex-toml">[mcp_servers.tts-takes]
+command = "tts-takes"
+args = ["mcp"]</code></pre>
+                <button class="copy-btn" type="button" data-copy-target="#snip-codex-toml" aria-label="Copy Codex config.toml entry"><svg class="ic ic-copy"><use href="#i-copy"/></svg><svg class="ic ic-done"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+              </div>
+            </div>
+            <div class="tabpanel" role="tabpanel" id="cp-json" aria-labelledby="ct-json" hidden>
+              <p class="panel-hint">Add to the client’s MCP servers: Cursor <code>~/.cursor/mcp.json</code>, Gemini CLI <code>~/.gemini/settings.json</code>, Antigravity <em>MCP servers → raw config</em>.</p>
+              <div class="codeblock">
+                <pre><code id="snip-json">{
+  "mcpServers": {
+    "tts-takes": {
+      "command": "tts-takes",
+      "args": ["mcp"]
+    }
+  }
+}</code></pre>
+                <button class="copy-btn" type="button" data-copy-target="#snip-json" aria-label="Copy MCP JSON config"><svg class="ic ic-copy"><use href="#i-copy"/></svg><svg class="ic ic-done"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+              </div>
+            </div>
+            <p class="panel-note">Apps started outside a terminal may not see your <code>PATH</code>: <b>Settings → Agents &amp; MCP</b> in the Studio shows the same snippets with this machine’s full path.</p>
+
+            <div class="tools">
+              <p class="tt-label">Tools the agent gets</p>
+              <ul class="tool-list">
+                <li><code title="See every project on your list and pass its id as project">list_projects</code></li>
+                <li><code title="Read a notebook: cells, targets, outputs, notes and critiques">read_notebook</code></li>
+                <li><code title="Read your whole-take and timed notes with timestamps and audio paths">listening_notes</code></li>
+                <li><code title="Propose a candidate next to a notebook output, with a one-line rationale">fork_notebook_output</code></li>
+                <li><code title="Cut the moment a note is about into a short WAV for an audio-capable model">slice_audio</code></li>
+                <li><code title="Leave a structured critique you can apply or dismiss with one click">add_critique</code></li>
+                <li><code title="Leave a timed note on a take or output, signed with the agent's name">add_region_note</code></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== FILES ============================== -->
+    <section class="section section-alt" id="files" aria-labelledby="files-title">
+      <div class="wrap">
+        <header class="section-head">
+          <p class="kicker mono">Plain files</p>
+          <h2 id="files-title">Everything is a file on your disk.</h2>
+          <p class="section-lede">A project is a folder you can read, diff and keep in git. Open any file below to see what tts-takes writes.</p>
+        </header>
+
+        <div class="files-grid">
+          <div class="explorer card">
+            <div class="explorer-tree" role="group" aria-label="Project files" data-tree>
+              <div class="tree-root mono"><svg class="ic ic-xs"><use href="#i-folder"/></svg>starlight/</div>
+              <ul class="tree">
+                <li><button type="button" class="tree-file" data-file="toml" aria-pressed="true"><svg class="ic ic-xs"><use href="#i-file"/></svg>tts-takes.toml</button><span class="tree-note">config &amp; voice cast</span></li>
+                <li><button type="button" class="tree-file" data-file="script" aria-pressed="false"><svg class="ic ic-xs"><use href="#i-file"/></svg>script.txt</button><span class="tree-note">one line per line</span></li>
+                <li class="tree-dir"><span class="tree-folder"><svg class="ic ic-xs"><use href="#i-folder"/></svg>notebooks/</span>
+                  <ul><li><button type="button" class="tree-file" data-file="notebook" aria-pressed="false"><svg class="ic ic-xs"><use href="#i-file"/></svg>voice-exploration.lab.json</button></li></ul>
+                </li>
+                <li class="tree-dir"><span class="tree-folder"><svg class="ic ic-xs"><use href="#i-folder"/></svg>lines/</span>
+                  <ul><li><button type="button" class="tree-file" data-file="line" aria-pressed="false"><svg class="ic ic-xs"><use href="#i-file"/></svg>01.md</button><span class="tree-note">pick &amp; notes</span></li></ul>
+                </li>
+                <li class="tree-dir"><span class="tree-folder"><svg class="ic ic-xs"><use href="#i-folder"/></svg>takes/</span>
+                  <ul>
+                    <li class="tree-dir"><span class="tree-folder"><svg class="ic ic-xs"><use href="#i-folder"/></svg>audio/01/</span>
+                      <ul>
+                        <li><button type="button" class="tree-file" data-file="wav" aria-pressed="false"><svg class="ic ic-xs"><use href="#i-wave"/></svg>chatterbox-calm.wav</button></li>
+                        <li><button type="button" class="tree-file" data-file="takejson" aria-pressed="false"><svg class="ic ic-xs"><use href="#i-file"/></svg>chatterbox-calm.json</button><span class="tree-note">how to remake it</span></li>
+                      </ul>
+                    </li>
+                    <li><button type="button" class="tree-file" data-file="log" aria-pressed="false"><svg class="ic ic-xs"><use href="#i-file"/></svg>log.jsonl</button><span class="tree-note">append-only</span></li>
+                    <li class="tree-dir"><span class="tree-folder"><svg class="ic ic-xs"><use href="#i-folder"/></svg>export/</span>
+                      <ul><li><button type="button" class="tree-file" data-file="manifest" aria-pressed="false"><svg class="ic ic-xs"><use href="#i-file"/></svg>manifest.json</button></li></ul>
+                    </li>
+                  </ul>
+                </li>
+              </ul>
+            </div>
+            <div class="explorer-preview">
+              <div class="preview-head mono"><span data-preview-path>tts-takes.toml</span><span class="faint" data-preview-kind>TOML</span></div>
+              <pre class="preview-body" data-preview tabindex="0" aria-label="File preview"><code>title = "Starlight"
+script = "script.txt"
+target_lufs = -18
+
+[[takes]]
+name = "kokoro-adam"
+engine = "kokoro"
+voice = "am_adam"
+speed = 0.92
+
+[[takes]]
+name = "chatterbox-calm"
+engine = "chatterbox"
+exaggeration = 0.4
+cfg = 0.5
+seeds = [7]</code></pre>
+            </div>
+          </div>
+
+          <ul class="guarantees">
+            <li>
+              <span class="g-icon"><svg class="ic"><use href="#i-shield"/></svg></span>
+              <div><h3>No telemetry, nothing uploaded</h3><p>The Studio runs on <code>localhost</code> and only answers local addresses. Local engines never send text or audio anywhere.</p></div>
+            </li>
+            <li>
+              <span class="g-icon"><svg class="ic"><use href="#i-box-off"/></svg></span>
+              <div><h3>No bundled weights or voices</h3><p>The repository ships no model files and no recordings of anyone. Each download is listed with its size, source and license and waits for your yes.</p></div>
+            </li>
+            <li>
+              <span class="g-icon"><svg class="ic"><use href="#i-lock"/></svg></span>
+              <div><h3>Cloud keys stay out of projects</h3><p>API keys live in the macOS Keychain or an environment variable, never in a project folder. Agents never use a cloud engine without your consent.</p></div>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== INSTALL ============================== -->
+    <section class="section" id="install" aria-labelledby="install-title">
+      <div class="wrap">
+        <header class="section-head">
+          <p class="kicker mono">Quick start</p>
+          <h2 id="install-title">Running in three steps.</h2>
+          <p class="section-lede">Needs <a href="https://docs.astral.sh/uv/" rel="noopener">uv</a> (<code>brew install uv</code>), which installs Python by itself, and <a href="https://nodejs.org/" rel="noopener">Node.js</a> 20+ to build the Studio UI once. Tested on macOS (Apple Silicon); Linux should work.</p>
+        </header>
+
+        <ol class="steps">
+          <li class="step card">
+            <div class="step-head"><span class="step-num mono">1</span><h3>Install tts-takes</h3>
+              <button class="copy-btn" type="button" data-copy-target="#step-1" aria-label="Copy install commands"><svg class="ic ic-copy"><use href="#i-copy"/></svg><svg class="ic ic-done"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+            </div>
+            <p>Clone, install the <code>tts-takes</code> command (about 100&nbsp;MB) and build the Audio Lab UI once.</p>
+            <div class="codeblock">
+              <pre><code id="step-1">git clone https://github.com/anlduzgun/tts-takes
+cd tts-takes
+uv tool install --python 3.11 --editable .
+(cd web &amp;&amp; npm install &amp;&amp; npm run build)</code></pre>
+            </div>
+          </li>
+          <li class="step card">
+            <div class="step-head"><span class="step-num mono">2</span><h3>Start the Audio Lab</h3>
+              <button class="copy-btn" type="button" data-copy-target="#step-2" aria-label="Copy start command"><svg class="ic ic-copy"><use href="#i-copy"/></svg><svg class="ic ic-done"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+            </div>
+            <p>One local studio serves every project, at <span class="mono">http://localhost:8765</span>.</p>
+            <div class="codeblock">
+              <pre><code id="step-2">tts-takes listen</code></pre>
+            </div>
+          </li>
+          <li class="step card">
+            <div class="step-head"><span class="step-num mono">3</span><h3>Add an engine</h3>
+              <button class="copy-btn" type="button" data-copy-target="#step-3" aria-label="Copy engine command"><svg class="ic ic-copy"><use href="#i-copy"/></svg><svg class="ic ic-done"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
+            </div>
+            <p><b>Model Hub → Download &amp; Install</b> in one click, or from the terminal:</p>
+            <div class="codeblock">
+              <pre><code id="step-3">tts-takes engine add piper</code></pre>
+            </div>
+          </li>
+        </ol>
+
+        <div class="shortcuts" aria-label="Keyboard shortcuts">
+          <span class="tt-label"><svg class="ic ic-xs"><use href="#i-terminal"/></svg>Shortcuts</span>
+          <ul class="shortcut-list">
+            <li><kbd class="kbd">Space</kbd>Play / pause</li>
+            <li><kbd class="kbd">B</kbd>Gapless A/B</li>
+            <li><kbd class="kbd">N</kbd>Timed note</li>
+            <li><kbd class="kbd">J</kbd><kbd class="kbd">K</kbd>Next / previous take</li>
+            <li><kbd class="kbd">⇧↵</kbd>Run cell</li>
+            <li><kbd class="kbd">⌘K</kbd>Command palette</li>
+            <li><kbd class="kbd">?</kbd>All shortcuts</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect class="bm-bg" width="32" height="32" rx="7"/>
+          <g stroke-linecap="round" stroke-width="2.4">
+            <path class="bm-faint" d="M7 14v4"/><path class="bm-soft" d="M11.5 10v12"/><path class="bm-strong" d="M16 7v18"/><path class="bm-soft" d="M20.5 11.5v9"/><path class="bm-faint" d="M25 14.5v3"/>
+          </g>
+        </svg>
+        <span><b>tts-takes</b> <span class="mono faint">v0.5.0</span></span>
+        <span class="faint">MIT License. Models and voices come with their own licenses.</span>
+      </div>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/anlduzgun/tts-takes" rel="noopener">GitHub</a>
+        <a href="https://github.com/anlduzgun/tts-takes/issues" rel="noopener">Issues</a>
+        <a href="https://github.com/anlduzgun/tts-takes/blob/main/CHANGELOG.md" rel="noopener">Changelog</a>
+        <a href="https://github.com/anlduzgun/tts-takes/blob/main/LICENSE" rel="noopener">License</a>
+      </nav>
+    </div>
+  </footer>
+
+  <div class="toasts" data-toasts aria-live="polite" aria-atomic="false"></div>
+</body>
+</html>
