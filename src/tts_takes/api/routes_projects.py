@@ -2,9 +2,10 @@
 
 import glob
 import os
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, FiniteFloat
+from pydantic import BaseModel, FiniteFloat, ValidationError
 
 from .. import config_edit, notebooks, projects, scriptfile, secrets, specs
 from ..export import export as run_export
@@ -26,15 +27,9 @@ def _proj(pid: str) -> Project:
 
 
 def _check_cloud_consent(engine_names):
-    prefs = secrets.load_preferences()
-    consented = prefs.get('cloud_consent') or {}
-    for eng in engine_names:
-        s = specs.find(eng)
-        if s.provider_type == 'cloud' and not consented.get(eng):
-            raise HTTPException(
-                status_code=400,
-                detail=f'{s.title} sends text to a cloud API. Confirm cloud consent in Model Hub first.',
-            )
+    problem = secrets.missing_cloud_consent(engine_names)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
 
 
 def _project_refs(p: Project):
@@ -152,6 +147,12 @@ class RegionNoteBody(BaseModel):
     end_s: FiniteFloat | None = None
     text: str | None = None
     delete: bool = False
+
+
+class CritiqueStatusBody(BaseModel):
+    target: NotebookTake | ScriptTake
+    id: str
+    status: Literal['open', 'applied', 'dismissed']
 
 
 class HideBody(BaseModel):
@@ -333,6 +334,7 @@ def get_project_state(pid: str, request: Request):
         'title': p.cfg.get('title') or os.path.basename(p.root),
         'root': p.root,
         'short_root': projects.short(p.root),
+        'audio_root': p.out,
         'config_path': p.config_path,
         'script': os.path.relpath(p.script_path, p.root),
         'export_dir': p.export_dir,
@@ -453,6 +455,27 @@ def region_note(pid: str, body: RegionNoteBody):
         return {'regions': regions}
     except SystemExit as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
+
+
+@router.post('/api/projects/{pid}/critiques/status')
+def set_critique_status(pid: str, payload: dict):
+    """Mark an agent's critique of a take or a notebook output open, applied or dismissed (the person decides)."""
+    p = _proj(pid)
+    try:
+        body = CritiqueStatusBody.model_validate(payload)
+    except ValidationError as e:  # 400, not 422: an unknown status or target is a bad request like any other here
+        problems = '; '.join(f'{".".join(str(x) for x in err["loc"]) or "body"}: {err["msg"]}' for err in e.errors())
+        raise HTTPException(status_code=400, detail=problems[:400]) from None
+    target = body.target
+    try:
+        if isinstance(target, NotebookTake):
+            return notebooks.update_critique_status(
+                p, target.notebook, target.cell, target.output, body.id, body.status, who='you'
+            )
+        return p.store.update_critique_status(target.line, target.variant, body.id, body.status, 'you', target.created)
+    except SystemExit as e:
+        msg = str(e)
+        raise HTTPException(status_code=404 if 'not found' in msg else 400, detail=msg) from None
 
 
 @router.post('/api/projects/{pid}/hide')

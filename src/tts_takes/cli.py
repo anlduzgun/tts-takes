@@ -15,9 +15,10 @@
   tts-takes watermark FILE...             check files for Chatterbox's Perth watermark
   tts-takes doctor [CONFIG]               what is installed and what is missing
   tts-takes connect-claude [CONFIG]       let Claude Code read the notebook (writes .mcp.json)
-  tts-takes mcp CONFIG                    the MCP server Claude Code starts (see the README)
+  tts-takes mcp [CONFIG]                  the MCP server agents start (Claude Code, Codex, Gemini CLI, ...): every
+                                          project on the list; CONFIG makes one the default (see the README)
 
-CONFIG defaults to tts-takes.toml in the current folder.
+CONFIG defaults to tts-takes.toml in the current folder (for `mcp`: none, every project; tools take `project`).
 """
 
 import argparse
@@ -278,7 +279,7 @@ def cmd_connect(a):
 def cmd_mcp(a):
     from .mcp import serve
 
-    serve(os.path.abspath(a.config))
+    serve(os.path.abspath(a.config) if a.config else None)
 
 
 def main(argv=None):
@@ -361,8 +362,13 @@ def main(argv=None):
     s.add_argument('config', **cfg)
     s.set_defaults(fn=cmd_connect)
 
-    s = sub.add_parser('mcp', help='MCP server (stdio) so Claude Code can work on the project with you')
-    s.add_argument('config', **cfg)
+    s = sub.add_parser('mcp', help='MCP server (stdio) so an agent (Claude Code, Codex, ...) can work on your projects with you')
+    s.add_argument(
+        'config',
+        nargs='?',
+        default=None,
+        help='a project config to use by default (omitted: every project on the list; tools take `project`)',
+    )
     s.set_defaults(fn=cmd_mcp)
 
     a = ap.parse_args(argv)

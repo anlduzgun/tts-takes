@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { BookmarkCheck, Check, Layers, Play, X } from 'lucide-react'
+import { BookmarkCheck, Check, Layers, Sparkles, X } from 'lucide-react'
 import type { HubEngine, Preset, RefClip, SynthTarget } from '@/types'
 import { EngineControls } from '@/components/EngineControls'
 import { Button, Input, Select, cn } from '@/components/ui'
@@ -397,7 +397,7 @@ export function TargetPopover({ engines, defaultEngine, presets, refs, editTarge
       <div className="flex items-center justify-end gap-2 px-3 py-2 border-t border-[var(--border)]">
         <span className="mr-auto text-[11px] text-[var(--fg-faint)]">⌘↵ save &amp; run · Esc close</span>
         <Button size="xs" variant="ghost" onClick={() => save(true)} disabled={tab === 'sweep' && sweepTargets.length === 0}>
-          <Play className="w-3 h-3" /> Save &amp; Run
+          <Sparkles className="w-3 h-3" /> Save &amp; Run
         </Button>
         <Button size="xs" variant="primary" onClick={() => save(false)} disabled={tab === 'sweep' && sweepTargets.length === 0}>
           {tab === 'single' ? (

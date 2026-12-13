@@ -21,7 +21,7 @@ import time
 from . import scriptfile
 from .generate import synth_single
 from .specs import find
-from .store import change_region
+from .store import _duration, change_region, make_critique, set_critique_status
 
 SLUG_RE = re.compile(r'[^a-z0-9_-]+')
 
@@ -208,7 +208,13 @@ def restore_cell(project, notebook_id, cell, index):
     return cell
 
 
-def add_cell(project, notebook_id, kind='synth', after_id=None, data=None):
+def _who(by):
+    """Who a run or fork goes into the log as: the person for the studio's own runs, else the agent that asked."""
+    return 'you' if by in (None, '', 'notebook', 'you') else by
+
+
+def add_cell(project, notebook_id, kind='synth', after_id=None, data=None, by='you'):
+    """Add a cell; `by` is kept on the cell only when someone other than the person (an agent) added it."""
     if kind not in CELL_KINDS:
         raise SystemExit(f'unknown cell kind "{kind}"')
     data = dict(data or {})
@@ -236,6 +242,8 @@ def add_cell(project, notebook_id, kind='synth', after_id=None, data=None):
         )
     else:
         cell.update(data)
+    if by and by != 'you':
+        cell['by'] = by
 
     with project.locked():
         nb = get_notebook(project, notebook_id)
@@ -246,6 +254,8 @@ def add_cell(project, notebook_id, kind='synth', after_id=None, data=None):
         else:
             cells.append(cell)
         _write_nb(project, notebook_id, nb)
+    if by and by != 'you':
+        project.store.log(by, 'notebook_cell', notebook=notebook_id, cell=cell['id'], kind=kind)
     return cell
 
 
@@ -292,8 +302,9 @@ def _save_output_json(project, rel_wav, rec):
     os.replace(tmp, json_path)
 
 
-def run_cell(project, notebook_id, cell_id, target_ids=None, log=print):
-    """Run all (or selected) targets in a synth cell and append their measured audio outputs."""
+def run_cell(project, notebook_id, cell_id, target_ids=None, log=print, by='notebook'):
+    """Run all (or selected) targets in a synth cell and append their measured audio outputs. `by`: 'notebook' for
+    the studio's own runs, or the agent that asked for them."""
     nb = get_notebook(project, notebook_id)
     _, cell = _find_cell(nb, cell_id)
     if cell.get('kind') != 'synth':
@@ -332,7 +343,7 @@ def run_cell(project, notebook_id, cell_id, target_ids=None, log=print):
                 emphasis=t.get('emphasis') or {},
                 phonemes=t.get('phonemes'),
                 label=f'{notebook_id}/{cell_id} {t.get("label") or eng}',
-                by='notebook',
+                by=by,
                 log=log,
             )
         except BaseException:
@@ -352,6 +363,7 @@ def run_cell(project, notebook_id, cell_id, target_ids=None, log=print):
             'transcript_diff': None,
             **rec,
         }
+        out_rec['by'] = by
         _save_output_json(project, rel_wav, out_rec)
         created.append(out_rec)
 
@@ -360,7 +372,7 @@ def run_cell(project, notebook_id, cell_id, target_ids=None, log=print):
         _, cell = _find_cell(nb, cell_id)
         cell.setdefault('outputs', []).extend(created)
         _write_nb(project, notebook_id, nb)
-    project.store.log('you', 'notebook_run', notebook=notebook_id, cell=cell_id, count=len(created))
+    project.store.log(_who(by), 'notebook_run', notebook=notebook_id, cell=cell_id, count=len(created))
     return created
 
 
@@ -378,8 +390,11 @@ def fork_output(
     label=None,
     note='',
     log=print,
+    by='notebook',
+    origin='',
 ):
-    """Create a tweaked child output from an existing notebook output, keeping parent lineage."""
+    """Create a tweaked child output from an existing notebook output, keeping parent lineage. `by`: 'notebook' for
+    the studio's own forks, or the agent that made it; `origin`: why, in one line (kept only when given)."""
     nb = get_notebook(project, notebook_id)
     _, cell = _find_cell(nb, cell_id)
     base = next((o for o in cell.get('outputs') or [] if o.get('id') == output_id), None)
@@ -406,7 +421,7 @@ def fork_output(
         emphasis=emphasis if emphasis is not None else base.get('emphasis'),
         phonemes=phonemes if phonemes is not None else base.get('phonemes'),
         label=f'{notebook_id}/{cell_id} {label or base.get("label") or eng} (fork)',
-        by='notebook',
+        by=by,
         log=log,
     )
     out_rec = {
@@ -422,23 +437,34 @@ def fork_output(
         'transcript_diff': None,
         **rec,
     }
+    out_rec['by'] = by
+    origin = ' '.join(str(origin or '').split())
+    if origin:
+        out_rec['origin'] = origin
     _save_output_json(project, rel_wav, out_rec)
     with project.locked():
         nb = get_notebook(project, notebook_id)
         _, cell = _find_cell(nb, cell_id)
         cell.setdefault('outputs', []).append(out_rec)
         _write_nb(project, notebook_id, nb)
-    project.store.log('you', 'notebook_fork', notebook=notebook_id, cell=cell_id, output=oid, parent=output_id)
+    project.store.log(
+        _who(by), 'notebook_fork', notebook=notebook_id, cell=cell_id, output=oid, parent=output_id, why=origin or None
+    )
     return out_rec
 
 
-def update_output(project, notebook_id, cell_id, output_id, starred=None, hidden=None, note=None, region=None):
+def _find_output(cell, output_id):
+    out = next((o for o in cell.get('outputs') or [] if o.get('id') == output_id), None)
+    if not out:
+        raise SystemExit(f'output "{output_id}" not found')
+    return out
+
+
+def update_output(project, notebook_id, cell_id, output_id, starred=None, hidden=None, note=None, region=None, who='you'):
     with project.locked():
         nb = get_notebook(project, notebook_id)
         _, cell = _find_cell(nb, cell_id)
-        out = next((o for o in cell.get('outputs') or [] if o.get('id') == output_id), None)
-        if not out:
-            raise SystemExit(f'output "{output_id}" not found')
+        out = _find_output(cell, output_id)
         if starred is not None:
             out['starred'] = bool(starred)
         if hidden is not None:
@@ -449,10 +475,38 @@ def update_output(project, notebook_id, cell_id, output_id, starred=None, hidden
             change_region(out, region)
         _write_nb(project, notebook_id, nb)
         if region is not None:
-            project.store.log(
-                'you', 'region_note', notebook=notebook_id, cell=cell_id, output=output_id, count=len(out['regions'])
-            )
+            project.store.log(who, 'region_note', notebook=notebook_id, cell=cell_id, output=output_id, count=len(out['regions']))
     return out
+
+
+def add_critique(project, notebook_id, cell_id, output_id, fields, who):
+    """Add a structured critique (an agent's proposal, see store.make_critique) to a notebook output. Like region
+    notes, it is kept in the notebook. Returns the critique."""
+    with project.locked():
+        nb = get_notebook(project, notebook_id)
+        _, cell = _find_cell(nb, cell_id)
+        out = _find_output(cell, output_id)
+        c = make_critique(fields, who, _duration(out, project.file(out['file']) if out.get('file') else ''))
+        out['critiques'] = [x for x in out.get('critiques') or [] if isinstance(x, dict)] + [c]
+        _write_nb(project, notebook_id, nb)
+        project.store.log(
+            c['by'], 'critique', notebook=notebook_id, cell=cell_id, output=output_id, id=c['id'], summary=c['summary']
+        )
+    return c
+
+
+def update_critique_status(project, notebook_id, cell_id, output_id, critique_id, status, who='you'):
+    """Mark a notebook output's critique open, applied or dismissed. Returns {critique, critiques}."""
+    with project.locked():
+        nb = get_notebook(project, notebook_id)
+        _, cell = _find_cell(nb, cell_id)
+        out = _find_output(cell, output_id)
+        res = set_critique_status(out, critique_id, status, who)
+        _write_nb(project, notebook_id, nb)
+        project.store.log(
+            who, 'critique_status', notebook=notebook_id, cell=cell_id, output=output_id, id=critique_id, status=status
+        )
+    return res
 
 
 def promote_to_script(project, notebook_id, cell_id, output_id=None, line_id=None):
@@ -488,6 +542,7 @@ def promote_to_script(project, notebook_id, cell_id, output_id=None, line_id=Non
                 'emphasis': out.get('emphasis') or {},
                 'by': 'notebook',
                 'regions': out.get('regions', []),
+                'critiques': [c for c in out.get('critiques') or [] if isinstance(c, dict)],
                 'origin': f'promoted from {notebook_id}/{cell_id}',
                 'parent': None,
                 'created': out.get('created') or _now(),

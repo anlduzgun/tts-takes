@@ -10,15 +10,46 @@ from tts_takes_engine import Engine
 
 # the first letter of a voice name is its language
 LANG = {'a': 'en-us', 'b': 'en-gb', 'e': 'es', 'f': 'fr-fr', 'h': 'hi', 'i': 'it', 'j': 'ja', 'p': 'pt-br', 'z': 'cmn'}
+MODEL_FILES = ['kokoro-v1.0.onnx', 'voices-v1.0.bin']
+
+
+def models_root():
+    """The central model store. tts-takes always gives engine processes TTS_TAKES_MODELS_DIR; without it (an adapter
+    run by hand), the default `<TTS_TAKES_HOME or ~/.tts-takes>/models`."""
+    d = os.environ.get('TTS_TAKES_MODELS_DIR')
+    if d:
+        return os.path.abspath(os.path.expanduser(d))
+    return os.path.join(os.path.expanduser(os.environ.get('TTS_TAKES_HOME') or '~/.tts-takes'), 'models')
+
+
+def _legacy_dir(d):
+    """A `~/.cache/...` default folder (where versions before the central store downloaded to), following
+    XDG_CACHE_HOME the way tts-takes does."""
+    if d.startswith('~/.cache/') and os.environ.get('XDG_CACHE_HOME'):
+        d = os.path.join(os.environ['XDG_CACHE_HOME'], d[len('~/.cache/') :])
+    return os.path.expanduser(d)
 
 
 class KokoroEngine(Engine):
     name = 'kokoro'  # settings, controls, capabilities and model files: engine.toml next to this file
 
     def model_dir(self):
+        """The folder with the model files, found the way tts-takes finds it (specs.EngineSpec.model_dir): the
+        config's `model_dir`, then $TTS_TAKES_KOKORO_DIR; else the central store (`<models_root>/kokoro`) if it has
+        the files, then the legacy default folder (~/.cache/tts-takes/kokoro) if it has them, else the central store."""
         m = self.spec.get('models', {})
-        d = self.options.get('model_dir') or os.environ.get(m.get('dir_env', '')) or m.get('default_dir', '')
-        return os.path.expanduser(d)
+        default = m.get('default_dir', '')
+        d = self.options.get('model_dir') or os.environ.get(m.get('dir_env') or 'TTS_TAKES_KOKORO_DIR')
+        if not d and default and not default.startswith(('~/.cache/', '~/.tts-takes/models/')):
+            d = default  # a description that keeps its files in a folder of its own
+        if d:
+            return os.path.expanduser(d)
+        files = [f['file'] if isinstance(f, dict) else f for f in m.get('files', [])] or MODEL_FILES
+        central = os.path.join(models_root(), self.name)
+        for folder in (central, _legacy_dir(default) if default else None):
+            if folder and all(os.path.exists(os.path.join(folder, f)) for f in files):
+                return folder
+        return central
 
     def list_voices(self):
         """The voice names, read from the voices file without loading the model (works in any environment)."""

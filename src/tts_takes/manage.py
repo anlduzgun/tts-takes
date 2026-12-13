@@ -5,8 +5,9 @@ environment, made with uv.
     ~/.tts-takes/engines/<name>/adapter.py    the adapter it names
     ~/.tts-takes/engines/<name>/venv/         its Python environment: tts-takes-engine + the engine's packages
 
-Model files are not kept here: they stay in the shared caches the description names (~/.cache/...), so removing an
-engine does not delete gigabytes you may want again.
+Model files are not kept here: they go to the central model store (~/.tts-takes/models/<name>, see
+specs.models_root), and downloads from before it stay in the caches the description names (~/.cache/...), so removing
+an engine does not delete gigabytes you may want again (the page's "remove with weights" does that on purpose).
 """
 
 import os

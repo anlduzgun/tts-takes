@@ -30,7 +30,7 @@ def lab_env(tmp_path, monkeypatch):
 
 
 def test_enriched_specs_and_registry(lab_env):
-    assert specs.known()[:3] == ['kokoro', 'chatterbox', 'gemini-tts']
+    assert specs.known()[:5] == ['kokoro', 'chatterbox', 'piper', 'qwen3-tts', 'gemini-tts']
     g = specs.find('gemini-tts')
     assert g.provider_type == 'cloud'
     assert g.style_prompt is True
@@ -44,7 +44,8 @@ def test_enriched_specs_and_registry(lab_env):
 
     previews = specs.registry_previews()
     names = {p['name'] for p in previews}
-    assert {'qwen3-tts-mlx', 'elevenlabs', 'google-cloud-tts'}.issubset(names)
+    assert {'f5-tts-mlx', 'elevenlabs', 'google-cloud-tts'}.issubset(names)
+    assert not names & {'qwen3-tts-mlx', 'piper-tts'}  # real catalog engines now (qwen3-tts, piper), not previews
 
     # Installed engine.toml written by an older v0.4 install inherits [specs] from catalog
     old_dir = lab_env / 'home' / 'engines' / 'kokoro'

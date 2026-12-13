@@ -6,15 +6,17 @@ import {
   ArrowUp,
   BookmarkPlus,
   BookOpen,
+  Bot,
   ChevronsRight,
+  ClipboardCopy,
   Dices,
   Eye,
   EyeOff,
   FileText,
+  GitCompareArrows,
   GitFork,
   Loader2,
   MessageSquare,
-  Play,
   Plus,
   RotateCcw,
   Sparkles,
@@ -26,8 +28,17 @@ import { api } from '@/lib/api'
 import { audioEngine, useAudioSelector } from '@/lib/audioEngine'
 import { toast } from '@/lib/toast'
 import { onApp } from '@/lib/appEvents'
+import { copyText } from '@/lib/clipboard'
+import {
+  buildNotebookCellBrief,
+  formatAgentLabel,
+  isAgentAuthor,
+  openCritiques,
+  type CritiqueFix,
+} from '@/lib/agentBrief'
 import type {
   ActiveTrack,
+  AgentCritique,
   CompareItem,
   Job,
   Notebook,
@@ -40,6 +51,8 @@ import type {
 import { Badge, Button, EmptyState, Input, Modal, cn } from '@/components/ui'
 import { TakeLaneRow, type TakeLaneAction } from '@/components/takes/TakeLaneRow'
 import { TakeLaneShimmer, type ShimmerStatus } from '@/components/takes/TakeLaneShimmer'
+import { AgentCritiques } from '@/components/takes/AgentCritiques'
+import { compareAB } from '@/components/takes/compareAB'
 import { TweakDrawer, type TweakValues } from '@/components/takes/TweakDrawer'
 import { buildLineage, computeDiffChips, randomSeed, type LineageNode } from '@/components/takes/diffChips'
 import { useRovingTakes } from '@/components/takes/useRovingTakes'
@@ -559,6 +572,18 @@ export function NotebookView({
     }
   }
 
+  /** "Try fix" on an agent critique: fork the take with only the suggested changes; the rationale becomes its origin. */
+  const tryCritiqueFix = async (cellId: string, out: NotebookOutput, c: AgentCritique, fix: CritiqueFix) => {
+    const body: Record<string, unknown> = { ...fix, origin: `Fix: ${c.summary}`, note: '' }
+    await startFork(cellId, out, body, `${baseLabel(out.label)} · fix`, fix.engine || out.engine || '')
+  }
+
+  const copyCellBrief = async (cell: NotebookCell) => {
+    const ok = await copyText(buildNotebookCellBrief(project, notebook, cell))
+    if (ok) toast.info('Agent brief copied — paste into Claude, Codex, or Antigravity')
+    else toast.error('Couldn’t copy the brief to the clipboard.')
+  }
+
   const promote = async (cellId: string, out: NotebookOutput) => {
     if (out.promoted_line) {
       if (onOpenScriptLine) onOpenScriptLine(out.promoted_line)
@@ -872,6 +897,14 @@ export function NotebookView({
         {/* Header */}
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono text-[11px] font-semibold text-[var(--accent)] shrink-0">#{idx + 1}</span>
+          {isAgentAuthor(cell.by) && (
+            <span
+              title={`Cell added by ${formatAgentLabel(cell.by as string)} (agent)`}
+              className="shrink-0 inline-flex items-center gap-0.5 px-1 rounded text-[10px] font-medium leading-4 bg-[var(--accent-soft)] text-[var(--accent)]"
+            >
+              <Bot className="w-2.5 h-2.5" aria-hidden /> {formatAgentLabel(cell.by as string)}
+            </span>
+          )}
           <input
             value={cell.title || ''}
             onChange={(e) => patchLocalCell(cell.id, { title: e.target.value })}
@@ -916,6 +949,16 @@ export function NotebookView({
             <Button
               size="xs"
               variant="ghost"
+              onClick={() => void copyCellBrief(cell)}
+              title="Copy brief · this cell, its takes and your notes as Markdown for any agent (Claude Code, Codex, Gemini, Antigravity, Cursor)"
+              aria-label="Copy brief"
+            >
+              <ClipboardCopy className="w-3 h-3" />
+              <span className="hidden lg:inline">Brief</span>
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
               disabled={rows.length === 0}
               onClick={() => audioEngine.playQueue(rows.map((r) => makeTrack(r.item)))}
               title="Play every visible take in order"
@@ -929,7 +972,7 @@ export function NotebookView({
               onClick={() => void handleRunCell(cell.id)}
               title="Generate takes (⇧↵)"
             >
-              {isRunning ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
+              {isRunning ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
               {isRunning ? 'Running…' : 'Run ⇧↵'}
             </Button>
             {cellHeaderButtons(cell, idx)}
@@ -990,7 +1033,7 @@ export function NotebookView({
                     title="Generate new take with this target"
                     aria-label="Generate new take with this target"
                   >
-                    <Play className="w-2.5 h-2.5" />
+                    <Sparkles className="w-2.5 h-2.5" />
                   </button>
                   <button
                     type="button"
@@ -1107,6 +1150,10 @@ export function NotebookView({
                   )
                 : []
               const track = makeTrack(out)
+              const parentHit = out.parent ? outIndex.get(out.parent) : undefined
+              // Agent takes with a parent in this cell: one click to hear before (A) / after (B).
+              const agentParent = isAgentAuthor(out.by) && parentHit?.cellId === cell.id ? parentHit : undefined
+              const hasOpenCritiques = openCritiques(out.critiques).length > 0
               const editingNote = noteEditing === out.id
               const noteVal = noteDrafts[out.id] ?? out.note ?? ''
               const saveNote = () => {
@@ -1118,6 +1165,38 @@ export function NotebookView({
                   return n
                 })
               }
+              const noteEl =
+                editingNote ? (
+                  <input
+                    autoFocus
+                    placeholder="Listening note… (↵ save · Esc cancel)"
+                    value={noteVal}
+                    onChange={(e) => setNoteDrafts((p) => ({ ...p, [out.id]: e.target.value }))}
+                    onBlur={saveNote}
+                    onKeyDown={(e) => {
+                      e.stopPropagation()
+                      if (e.key === 'Enter') saveNote()
+                      if (e.key === 'Escape') {
+                        setNoteDrafts((p) => {
+                          const n = { ...p }
+                          delete n[out.id]
+                          return n
+                        })
+                        setNoteEditing(null)
+                      }
+                    }}
+                    className="w-full max-w-xl h-6 px-2 text-[11px] rounded bg-[var(--bg-subtle)] text-[var(--fg)] placeholder:text-[var(--fg-faint)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
+                  />
+                ) : out.note ? (
+                  <button
+                    type="button"
+                    onClick={() => setNoteEditing(out.id)}
+                    className="text-left text-[11px] italic text-[var(--fg-muted)] hover:text-[var(--fg)] cursor-pointer truncate max-w-xl"
+                    title="Edit note"
+                  >
+                    “{out.note}”
+                  </button>
+                ) : undefined
               const actions: TakeLaneAction[] = [
                 {
                   key: 'star',
@@ -1151,6 +1230,17 @@ export function NotebookView({
                   icon: <Dices className="w-3.5 h-3.5" />,
                   onClick: () => void reroll(cell.id, out),
                 },
+                ...(agentParent
+                  ? [
+                      {
+                        key: 'parent-ab',
+                        label: 'Compare with parent (A/B)',
+                        icon: <GitCompareArrows className="w-3.5 h-3.5" />,
+                        active: slotA?.id === agentParent.track.id && slotB?.id === track.id,
+                        onClick: () => compareAB(agentParent.track, track),
+                      } satisfies TakeLaneAction,
+                    ]
+                  : []),
                 {
                   key: 'a',
                   label: slotA?.id === track.id ? 'Unpin A' : 'Pin as A for comparison',
@@ -1201,6 +1291,8 @@ export function NotebookView({
                     label={out.label}
                     engine={out.engine}
                     providerType={out.provider_type}
+                    author={out.by}
+                    origin={out.origin}
                     dur={out.dur}
                     lufs={out.lufs}
                     pitchHz={out.pitch_hz}
@@ -1236,36 +1328,23 @@ export function NotebookView({
                       ) : undefined
                     }
                     footer={
-                      editingNote ? (
-                        <input
-                          autoFocus
-                          placeholder="Listening note… (↵ save · Esc cancel)"
-                          value={noteVal}
-                          onChange={(e) => setNoteDrafts((p) => ({ ...p, [out.id]: e.target.value }))}
-                          onBlur={saveNote}
-                          onKeyDown={(e) => {
-                            e.stopPropagation()
-                            if (e.key === 'Enter') saveNote()
-                            if (e.key === 'Escape') {
-                              setNoteDrafts((p) => {
-                                const n = { ...p }
-                                delete n[out.id]
-                                return n
-                              })
-                              setNoteEditing(null)
-                            }
-                          }}
-                          className="w-full max-w-xl h-6 px-2 text-[11px] rounded bg-[var(--bg-subtle)] text-[var(--fg)] placeholder:text-[var(--fg-faint)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
-                        />
-                      ) : out.note ? (
-                        <button
-                          type="button"
-                          onClick={() => setNoteEditing(out.id)}
-                          className="text-left text-[11px] italic text-[var(--fg-muted)] hover:text-[var(--fg)] cursor-pointer truncate max-w-xl"
-                          title="Edit note"
-                        >
-                          “{out.note}”
-                        </button>
+                      editingNote || out.note || hasOpenCritiques ? (
+                        <>
+                          {noteEl}
+                          {hasOpenCritiques && (
+                            <AgentCritiques
+                              projectId={project.id}
+                              target={{ notebook: notebook.id, cell: cell.id, output: out.id }}
+                              critiques={out.critiques}
+                              track={track}
+                              onTryFix={(c, fix) => tryCritiqueFix(cell.id, out, c, fix)}
+                              onChanged={(critiques) => {
+                                patchOutputLocal(cell.id, out.id, { critiques })
+                                onReloadNotebook()
+                              }}
+                            />
+                          )}
+                        </>
                       ) : undefined
                     }
                   />

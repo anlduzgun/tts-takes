@@ -5,7 +5,7 @@ import os
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import notebooks, projects, secrets, specs
+from .. import notebooks, projects, secrets
 from ..project import Project
 
 router = APIRouter()
@@ -19,15 +19,9 @@ def _proj(pid: str) -> Project:
 
 
 def _check_cloud_consent(engine_names):
-    prefs = secrets.load_preferences()
-    consented = prefs.get('cloud_consent') or {}
-    for eng in engine_names:
-        s = specs.find(eng)
-        if s.provider_type == 'cloud' and not consented.get(eng):
-            raise HTTPException(
-                status_code=400,
-                detail=f'{s.title} sends text to a cloud API. Confirm cloud consent in Model Hub first.',
-            )
+    problem = secrets.missing_cloud_consent(engine_names)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
 
 
 class CreateNotebookBody(BaseModel):
@@ -61,6 +55,7 @@ class ForkOutputBody(BaseModel):
     phonemes: str | None = None
     label: str | None = None
     note: str = ''
+    origin: str | None = None  # why, in one line (e.g. "Fix: <critique summary>"); shown as the output's rationale
 
 
 class OutputPatchBody(BaseModel):
@@ -238,6 +233,7 @@ def fork_cell_output(pid: str, nid: str, cid: str, oid: str, body: ForkOutputBod
             label=body.label,
             note=body.note,
             log=log,
+            origin=body.origin or '',
         ),
         project_id=pid,
         meta={'notebook_id': nid, 'cell_id': cid, 'parent_output_id': oid},

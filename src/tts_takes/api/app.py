@@ -1,6 +1,7 @@
 """FastAPI Audio Lab Studio application, localhost security guards, SSE stream, and static SPA hosting."""
 
 import asyncio
+import contextlib
 import os
 from urllib.parse import urlparse
 
@@ -10,7 +11,9 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import __version__, projects
 from ..project import Project
+from . import watcher
 from .events import EventBus, JobManager, format_sse
+from .routes_agents import router as agents_router
 from .routes_fs import router as fs_router
 from .routes_hub import router as hub_router
 from .routes_notebooks import router as notebooks_router
@@ -48,12 +51,30 @@ def _is_local_origin(origin_header: str) -> bool:
     return host in {'localhost', '127.0.0.1', '::1'} or host.endswith('.localhost')
 
 
-def create_app(initial_config=None) -> FastAPI:
-    app = FastAPI(title='tts-takes Audio Lab', version=__version__, docs_url=None, redoc_url=None)
+def create_app(initial_config=None, watch_external=True) -> FastAPI:
+    """The studio. With `watch_external`, changes made to registered projects outside it (an MCP agent, the terminal,
+    Obsidian) reach open pages as `project_changed` events while the server runs (see watcher.py)."""
     bus = EventBus()
     jobs = JobManager(bus)
+    activity = watcher.StudioActivity(jobs)
+    project_watcher = watcher.ProjectWatcher()
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        task = asyncio.create_task(watcher.watch(bus, project_watcher, activity)) if watch_external else None
+        try:
+            yield
+        finally:
+            if task:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+
+    app = FastAPI(title='tts-takes Audio Lab', version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.bus = bus
     app.state.jobs = jobs
+    app.state.activity = activity
+    app.state.watcher = project_watcher
     if initial_config:
         projects.remember(os.path.abspath(initial_config))
 
@@ -64,12 +85,20 @@ def create_app(initial_config=None) -> FastAPI:
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
             if not _is_local_origin(request.headers.get('origin', '')):
                 return JSONResponse({'error': 'cross-origin mutations are blocked'}, status_code=403)
-        return await call_next(request)
+        changing = watcher.mutated_project(request.method, request.url.path)
+        if changing:  # the studio's own change: not "external" when the watcher sees it (before and after)
+            activity.touch(changing)
+        try:
+            return await call_next(request)
+        finally:
+            if changing:
+                activity.touch(changing)
 
     app.include_router(projects_router)
     app.include_router(notebooks_router)
     app.include_router(hub_router)
     app.include_router(fs_router)
+    app.include_router(agents_router)
 
     @app.get('/api/events')
     async def sse_events(request: Request):

@@ -3,9 +3,15 @@
 import mimetypes
 import os
 import re
+import stat
 import subprocess
 import sys
 from typing import Annotated
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # pragma: no cover
+    import tomli as tomllib
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
@@ -20,10 +26,25 @@ router = APIRouter()
 SAFE_AUDIO_EXT = {'.wav', '.mp3', '.m4a', '.flac', '.ogg'}
 
 
+def _etag_matches(header: str, etag: str) -> bool:
+    tags = [t.strip() for t in header.split(',')]
+    return '*' in tags or any((t[2:] if t.startswith('W/') else t) == etag for t in tags)
+
+
 def _stream_file_range(path: str, request: Request) -> Response:
-    if not os.path.isfile(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        raise HTTPException(status_code=404, detail='audio file not found') from None
+    if not stat.S_ISREG(st.st_mode):
         raise HTTPException(status_code=404, detail='audio file not found')
-    size = os.path.getsize(path)
+    size = st.st_size
+    # A file's time and size name its content: a replayed take is answered from the browser's cache, or with a 304.
+    etag = f'"{st.st_mtime_ns:x}-{size:x}"'
+    cache = {'ETag': etag, 'Cache-Control': 'private, max-age=3600'}
+    inm = request.headers.get('if-none-match')
+    if inm and _etag_matches(inm, etag):
+        return Response(status_code=304, headers=cache)
     start, end = 0, max(0, size - 1)
     rng_hdr = request.headers.get('range') or ''
     m = re.fullmatch(r'bytes=(\d*)-(\d*)', rng_hdr.strip())
@@ -45,8 +66,8 @@ def _stream_file_range(path: str, request: Request) -> Response:
         data = fh.read(end - start + 1) if size > 0 else b''
     ctype = mimetypes.guess_type(path)[0] or 'audio/wav'
     headers = {
+        **cache,
         'Accept-Ranges': 'bytes',
-        'Cache-Control': 'no-store',
         'Content-Length': str(len(data)),
     }
     if is_partial:
@@ -69,15 +90,43 @@ def _load_project(pid: str) -> Project:
     return Project(cfg)
 
 
+_audio_roots = {}  # config path -> (mtime_ns, root, out)
+
+
+def _project_audio_roots(pid: str) -> tuple[str, str]:
+    """A project's folder and its takes folder, read from its config alone and kept until the config changes.
+    (Project() also reads the script and checks the takes: far too much for every byte range of every clip.)"""
+    cfg = projects.find(pid)
+    try:
+        mtime = os.stat(cfg).st_mtime_ns if cfg else None
+    except OSError:
+        mtime = None
+    if mtime is None:
+        raise HTTPException(status_code=404, detail='project not found')
+    cfg = os.path.abspath(cfg)
+    hit = _audio_roots.get(cfg)
+    if not hit or hit[0] != mtime:
+        try:
+            with open(cfg, 'rb') as f:
+                out = tomllib.load(f).get('out', 'takes')
+        except (OSError, tomllib.TOMLDecodeError):
+            raise HTTPException(status_code=404, detail='project not found') from None
+        root = os.path.dirname(cfg)
+        # as Project.path() resolves it
+        out = out if os.path.isabs(out) else os.path.normpath(os.path.join(root, os.path.expanduser(out)))
+        hit = _audio_roots[cfg] = (mtime, root, out)
+    return hit[1], hit[2]
+
+
 @router.get('/api/projects/{pid}/audio/{rel_path:path}')
 def stream_project_audio(pid: str, rel_path: str, request: Request):
-    p = _load_project(pid)
+    root, out = _project_audio_roots(pid)
     if rel_path.startswith('refs/'):
-        full = _safe_under(p.root, rel_path)
+        full = _safe_under(root, rel_path)
     elif rel_path.startswith('out-refs/'):
-        full = _safe_under(p.out, 'refs/' + rel_path[len('out-refs/') :])
+        full = _safe_under(out, 'refs/' + rel_path[len('out-refs/') :])
     else:
-        full = _safe_under(p.out, rel_path)
+        full = _safe_under(out, rel_path)
     return _stream_file_range(full, request)
 
 

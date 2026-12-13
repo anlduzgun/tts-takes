@@ -2,7 +2,7 @@
 
 Every engine runs as one long-lived process in its own Python environment, shared by everything working on narration
 on this machine: the page, Claude's MCP server and the terminal. The first request starts it; it loads its model once
-and exits after TTS_TAKES_ENGINE_IDLE seconds without requests (default 600; 0 = right after each use, as before 0.4).
+and exits after TTS_TAKES_ENGINE_IDLE seconds without requests (default 180; 0 = right after each use, as before 0.4).
 
 Processes are told apart by everything that changes what they do (the engine's Python, adapter, options, description
 and the TTS_TAKES_* / HF_* environment), so two projects with different settings never share one by mistake. Their
@@ -23,6 +23,7 @@ import time
 from . import __version__
 
 _children = []  # engine processes started from here; reaped once they exit, so none lingers as a zombie
+IDLE_DEFAULT = 180  # seconds without requests before an engine process exits and frees its model's memory
 START_TIMEOUT = 120  # seconds for a new engine process to be listening (it imports only its adapter, not the model)
 
 
@@ -38,9 +39,9 @@ def run_dir():
 
 def idle_seconds():
     try:
-        return float(os.environ.get('TTS_TAKES_ENGINE_IDLE', 600))
+        return float(os.environ.get('TTS_TAKES_ENGINE_IDLE', IDLE_DEFAULT))
     except ValueError:
-        return 600.0
+        return float(IDLE_DEFAULT)
 
 
 def _config(spec, options):
@@ -48,9 +49,18 @@ def _config(spec, options):
     return {'adapter': spec.adapter, 'folder': spec.folder, 'options': opts, 'spec': spec.data}
 
 
+def _models_root():
+    """The central model store engine processes are told about (TTS_TAKES_MODELS_DIR, the Settings preference, or
+    the default under the home folder)."""
+    from .specs import models_root  # imported here, so this module stays light for whoever imports it
+
+    return models_root()
+
+
 def _key(python, config):
     env = {k: v for k, v in os.environ.items() if k.startswith(('TTS_TAKES_', 'HF_')) and k not in ('TTS_TAKES_YES',)}
-    blob = json.dumps([__version__, python, config, env], sort_keys=True, default=str)
+    # the models folder may come from the preferences rather than the environment: a changed one is a new process
+    blob = json.dumps([__version__, python, config, env, _models_root()], sort_keys=True, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()[:12]
 
 
@@ -159,6 +169,7 @@ class Engine:
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,  # outlives this command, so the next one finds the model loaded
+                env={**os.environ, 'TTS_TAKES_MODELS_DIR': _models_root()},  # looks where the page downloads to
             )
         _reap()
         _children.append(proc)
@@ -199,8 +210,31 @@ class Engine:
                     c.close()
 
 
-def running():
-    """[{engine, pid, python, started, sock}] for engine processes that are running now."""
+def _rss_mb(pids):
+    """{pid: resident memory in MB} from one `ps` call; empty where `ps` is missing or not allowed (a sandbox)."""
+    if not pids:
+        return {}
+    try:
+        r = subprocess.run(
+            ['ps', '-o', 'pid=,rss=', '-p', ','.join(str(p) for p in pids)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    out = {}
+    for line in r.stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+            out[int(parts[0])] = round(int(parts[1]) / 1024, 1)  # ps reports kilobytes
+    return out
+
+
+def running(rss=True):
+    """[{engine, pid, python, started, sock, rss_mb}] for engine processes that are running now. `rss_mb` is the
+    memory a process holds right now (None if it cannot be read, or with rss=False, which skips the `ps` call)."""
     out = []
     d = run_dir()
     for f in sorted(os.listdir(d)):
@@ -217,13 +251,16 @@ def running():
             for x in ('.json', '.sock', '.lock'):
                 with contextlib.suppress(OSError):
                     os.remove(os.path.join(d, f[: -len('.json')] + x))
+    mem = _rss_mb([p['pid'] for p in out]) if rss else {}
+    for p in out:
+        p['rss_mb'] = mem.get(p['pid'])
     return out
 
 
 def stop(name=None, wait=10.0):
     """Stop running engine processes (all, or those of one engine), freeing their memory. Returns how many."""
     n = 0
-    for info in running():
+    for info in running(rss=False):
         if name and info['engine'] != name:
             continue
         try:
@@ -241,7 +278,7 @@ def stop(name=None, wait=10.0):
             with contextlib.suppress(OSError):
                 os.kill(info['pid'], signal.SIGKILL)
         n += 1
-    running()  # tidy up
+    running(rss=False)  # tidy up
     return n
 
 

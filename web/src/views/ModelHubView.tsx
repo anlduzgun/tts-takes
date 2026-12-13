@@ -5,9 +5,9 @@ import {
   Cpu,
   Download,
   ExternalLink,
+  HardDrive,
   KeyRound,
   LayoutList,
-  Play,
   Power,
   RefreshCw,
   Search,
@@ -16,12 +16,19 @@ import {
   Trash2,
 } from 'lucide-react'
 import { api } from '@/lib/api'
-import { audioEngine } from '@/lib/audioEngine'
-import type { HubEngine, Job } from '@/types'
-import { EngineControls } from '@/components/EngineControls'
-import { Badge, Button, Input, Modal, ProgressBar, SectionLabel, Textarea, cn } from '@/components/ui'
+import { diskFootprint, formatBytes, shortenHome } from '@/lib/bytes'
+import {
+  deleteNeedsSharedCache,
+  deletionSummary,
+  setupDestination,
+  setupSizeText,
+  weightsLocationNote,
+} from '@/lib/engineState'
+import type { DeleteWeightsResult, HubEngine, Job } from '@/types'
+import { Badge, Button, Input, ProgressBar, SectionLabel, cn } from '@/components/ui'
 import { ProviderKeyForm } from '@/components/shell/ProviderKeyForm'
-import { isEngineReady, missingWeightsText, useEngineSetup } from '@/components/shell/engineSetup'
+import { SetupProgress } from '@/components/shell/SetupProgress'
+import { formatMemory, isEngineReady, missingWeightsText, useEngineSetup } from '@/components/shell/engineSetup'
 
 interface Props {
   engines: HubEngine[]
@@ -52,7 +59,29 @@ function languageSummary(engine: HubEngine) {
     : languages.find((name) => name.includes('languages')) || 'Multilingual'
 }
 
-const ENGINE_JOB_KINDS = new Set(['engine_install', 'engine_download', 'engine_update'])
+const ENGINE_JOB_KINDS = new Set(['engine_setup', 'engine_install', 'engine_download', 'engine_update'])
+
+/** "TR" for engines with native Turkish voices, a muted "TR β" for experimental support. */
+function TurkishBadge({ engine }: { engine: HubEngine }) {
+  const tr = engine.specs?.turkish
+  if (tr === 'native') {
+    return (
+      <span title="Native Turkish voices" className="inline-flex">
+        <Badge tone="accent" className="px-1.5">TR</Badge>
+      </span>
+    )
+  }
+  if (tr === 'experimental') {
+    return (
+      <span title="Experimental Turkish support" className="inline-flex">
+        <Badge className="px-1.5">TR β</Badge>
+      </span>
+    )
+  }
+  return null
+}
+
+type Kept = DeleteWeightsResult['kept']
 
 export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
   const [filter, setFilter] = useState<Filter>('all')
@@ -62,14 +91,11 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
   const [keyFormOpen, setKeyFormOpen] = useState<Record<string, boolean>>({})
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({})
   const [testingName, setTestingName] = useState<string | null>(null)
-
-  // Audition modal
-  const [auditionEngine, setAuditionEngine] = useState<HubEngine | null>(null)
-  const [auditionText, setAuditionText] = useState(
-    'Every star you see in the night sky is a sun, sending light across billions of years.',
-  )
-  const [auditionSettings, setAuditionSettings] = useState<Record<string, unknown>>({})
-  const [auditionBusy, setAuditionBusy] = useState(false)
+  // Two-step Uninstall on Ready cards, and folders an uninstall left in place (shared HF cache)
+  const [confirmUninstall, setConfirmUninstall] = useState<string | null>(null)
+  const [includeSharedHf, setIncludeSharedHf] = useState(false)
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const [kept, setKept] = useState<Record<string, Kept>>({})
 
   const onError = useCallback((msg: string) => onToast(msg, 'err'), [onToast])
   const setup = useEngineSetup(jobs, onRefresh, onError)
@@ -122,51 +148,57 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
     }
   }
 
-  const openAudition = (eng: HubEngine) => {
-    setAuditionEngine(eng)
-    setAuditionSettings({ ...eng.defaults })
-  }
-
-  const runAudition = async () => {
-    if (!auditionEngine) return
-    setAuditionBusy(true)
-    try {
-      const job = await api.audition({ engine: auditionEngine.name, text: auditionText, settings: auditionSettings })
-      const started = Date.now()
-      while (Date.now() - started < 90000) {
-        await new Promise((r) => setTimeout(r, 400))
-        const done = (await api.listJobs()).jobs.find((j) => j.id === job.id)
-        if (done?.status === 'done') {
-          const res = done.result as { id: string; url: string; dur?: number; lufs?: number; peak_db?: number; outline?: number[] }
-          audioEngine.play({
-            id: res.id,
-            title: `${auditionEngine.title} · Audition`,
-            subtitle: String(auditionSettings.voice || auditionEngine.name),
-            engine: auditionEngine.name,
-            providerType: auditionEngine.provider_type,
-            url: res.url,
-            dur: res.dur,
-            lufs: res.lufs,
-            peakDb: res.peak_db,
-            outline: res.outline,
-          })
-          break
-        }
-        if (done?.status === 'failed') throw new Error(done.error || 'Audition failed')
-      }
-    } catch (e) {
-      onToast((e as Error).message, 'err')
-    } finally {
-      setAuditionBusy(false)
-    }
-  }
-
   const act = async (fn: () => Promise<unknown>) => {
     try {
       await fn()
       onRefresh()
     } catch (e) {
       onToast((e as Error).message, 'err')
+    }
+  }
+
+  const rememberKept = (name: string, items: Kept | undefined) =>
+    setKept((p) => {
+      const next = { ...p }
+      if (items?.length) next[name] = items
+      else delete next[name]
+      return next
+    })
+
+  /** Follow-up button on `keptNote` to remove a shared Hugging Face cache folder left behind after uninstall. */
+  const deleteKeptShared = async (eng: HubEngine) => {
+    setDeleting(eng.name)
+    try {
+      const r = await api.deleteEngineWeights(eng.name, true)
+      onToast(deletionSummary(eng.title, r))
+      rememberKept(eng.name, r.kept)
+      onRefresh()
+    } catch (e) {
+      onToast((e as Error).message, 'err')
+    } finally {
+      setDeleting(null)
+    }
+  }
+
+  /** Remove the isolated environment and weights (plus shared HF cache when opted in). */
+  const uninstall = async (eng: HubEngine, deleteSharedHf: boolean) => {
+    setDeleting(eng.name)
+    try {
+      const r = await api.removeEngine(eng.name, true, deleteSharedHf)
+      onToast(
+        deletionSummary(eng.title, r.weights, {
+          uninstalled: true,
+          extraFreedBytes: r.venv_removed ? eng.venv_bytes ?? 0 : 0,
+        }),
+      )
+      rememberKept(eng.name, r.weights?.kept)
+      onRefresh()
+    } catch (e) {
+      onToast((e as Error).message, 'err')
+    } finally {
+      setDeleting(null)
+      setConfirmUninstall(null)
+      setIncludeSharedHf(false)
     }
   }
 
@@ -194,7 +226,15 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
               <Cpu className="w-3.5 h-3.5 text-[var(--local)] shrink-0" />
             )}
             <h3 className="text-[13px] font-semibold text-[var(--fg)] truncate">{eng.title}</h3>
-            {eng.running && <Badge tone="local">In memory</Badge>}
+            <TurkishBadge engine={eng} />
+            {eng.running && (
+              <Badge tone="local">
+                In memory
+                {eng.running_rss_mb != null && (
+                  <span className="font-mono tabular-nums"> · {formatMemory(eng.running_rss_mb)}</span>
+                )}
+              </Badge>
+            )}
             {extra}
           </div>
         </div>
@@ -231,11 +271,113 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
     </div>
   )
 
+  /** "353 MB weights · 130 MB env · in legacy cache ~/.cache/tts-takes/kokoro"; click opens the weights in Finder. */
+  const storageRow = (eng: HubEngine) => {
+    const footprint = diskFootprint(eng.weights_bytes, eng.venv_bytes)
+    const where = weightsLocationNote(eng.weights_location, eng.weights_path)
+    if (!footprint && !where) return null
+    const path = eng.weights_path
+    return (
+      <button
+        type="button"
+        disabled={!path}
+        onClick={() => path && void api.revealFs(path).catch((e: Error) => onToast(e.message, 'err'))}
+        title={path ? `Open ${path} in Finder` : undefined}
+        className="flex items-center gap-1.5 min-w-0 max-w-full text-[11px] text-[var(--fg-muted)] enabled:hover:text-[var(--fg)] enabled:cursor-pointer text-left"
+      >
+        <HardDrive className="w-3 h-3 shrink-0 text-[var(--fg-faint)]" />
+        <span className="truncate">
+          {footprint && <span className="font-mono tabular-nums">{footprint}</span>}
+          {footprint && where && <span className="text-[var(--fg-faint)]"> · </span>}
+          {where && <span className="text-[var(--fg-faint)]">{where}</span>}
+        </span>
+      </button>
+    )
+  }
+
+  /** Second step of Uninstall: removes environment + weights, with an opt-in checkbox for shared HF cache. */
+  const uninstallConfirm = (eng: HubEngine) => {
+    const weights = eng.weights_bytes ?? 0
+    const envBytes = eng.venv_bytes ?? 0
+    const shared = deleteNeedsSharedCache(eng.weights_location)
+    const busy = deleting === eng.name
+    const freeing = shared ? envBytes + (includeSharedHf ? weights : 0) : envBytes + weights
+    const question =
+      shared && !includeSharedHf
+        ? `Uninstall environment${freeing > 0 ? ` (${formatBytes(freeing)})` : ''}?`
+        : `Uninstall environment + weights${freeing > 0 ? ` (${formatBytes(freeing)})` : ''}?`
+    return (
+      <div className="rounded-lg bg-[var(--bg-subtle)] px-2.5 py-2 space-y-2">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] text-[var(--fg)] truncate mr-auto" title={question}>
+            {question}
+          </span>
+          <Button
+            size="xs"
+            variant="danger"
+            disabled={busy}
+            onClick={() => void uninstall(eng, shared && includeSharedHf)}
+          >
+            {busy ? 'Removing…' : 'Uninstall'}
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => {
+              setConfirmUninstall(null)
+              setIncludeSharedHf(false)
+            }}
+          >
+            Keep
+          </Button>
+        </div>
+        {shared && weights > 0 && (
+          <label className="flex items-center gap-1.5 text-[11px] text-[var(--fg-muted)] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={includeSharedHf}
+              disabled={busy}
+              onChange={(e) => setIncludeSharedHf(e.target.checked)}
+              className="accent-[var(--danger)]"
+            />
+            <span>Also delete {formatBytes(weights)} from shared Hugging Face cache</span>
+          </label>
+        )}
+      </div>
+    )
+  }
+
+  /** Folders an uninstall left in place (a shared HF cache copy), with an opt-in follow-up. */
+  const keptNote = (eng: HubEngine) => {
+    const items = kept[eng.name]
+    if (!items?.length) return null
+    return (
+      <div className="rounded-lg bg-[var(--bg-subtle)] px-2.5 py-2 space-y-1.5 text-[11px] text-[var(--fg-muted)]">
+        {items.map((k) => (
+          <div key={k.path} className="truncate" title={`${k.path}: ${k.reason}`}>
+            Kept <span className="font-mono">{shortenHome(k.path)}</span> · {k.reason}
+          </div>
+        ))}
+        <div className="flex items-center gap-1.5">
+          <Button size="xs" variant="danger" disabled={deleting === eng.name} onClick={() => void deleteKeptShared(eng)}>
+            <Trash2 className="w-3 h-3" /> Also delete from shared HF cache
+          </Button>
+          <Button size="xs" variant="ghost" onClick={() => rememberKept(eng.name, undefined)}>
+            Dismiss
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
   const renderReadyCard = (eng: HubEngine) => {
     const isCloud = eng.provider_type === 'cloud'
     const job = activeJobFor(eng.name)
     const testRes = testResults[eng.name]
     const auth = eng.auth_status
+    const hasWeights = (eng.weights_bytes ?? 0) > 0 || Boolean(eng.weights_path)
+    const isConfirmingUninstall = !isCloud && confirmUninstall === eng.name
     return (
       <div
         key={eng.name}
@@ -247,6 +389,7 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
       >
         {titleRow(eng)}
         {metaLine(eng)}
+        {!isCloud && storageRow(eng)}
 
         {isCloud && auth?.configured && (
           <div className="flex items-center gap-1.5 text-[11px] text-[var(--fg-muted)]">
@@ -292,68 +435,73 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
         )}
 
         {job && jobProgress(job)}
+        {keptNote(eng)}
 
-        <div className="flex items-center gap-1.5 pt-0.5">
-          <Button size="xs" variant="primary" onClick={() => openAudition(eng)}>
-            <Play className="w-3 h-3" /> Audition
-          </Button>
-          {isCloud ? (
-            <>
-              <Button size="xs" variant="ghost" disabled={testingName === eng.name} onClick={() => void handleTestProvider(eng)}>
-                <ShieldCheck className="w-3 h-3" /> {testingName === eng.name ? 'Testing…' : 'Test'}
-              </Button>
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() => setKeyFormOpen((p) => ({ ...p, [eng.name]: !p[eng.name] }))}
-              >
-                <KeyRound className="w-3 h-3" /> Replace key
-              </Button>
-              {auth?.configured && !String(auth.source || '').startsWith('env') && (
+        {isConfirmingUninstall ? (
+          uninstallConfirm(eng)
+        ) : (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {isCloud ? (
+              <>
+                <Button size="xs" variant="ghost" disabled={testingName === eng.name} onClick={() => void handleTestProvider(eng)}>
+                  <ShieldCheck className="w-3 h-3" /> {testingName === eng.name ? 'Testing…' : 'Test'}
+                </Button>
                 <Button
                   size="xs"
                   variant="ghost"
-                  className="ml-auto"
-                  title="Remove stored key"
-                  onClick={() => void act(() => api.deleteProviderSecret(eng.name))}
+                  onClick={() => setKeyFormOpen((p) => ({ ...p, [eng.name]: !p[eng.name] }))}
                 >
-                  <Trash2 className="w-3 h-3 text-[var(--danger)]" />
+                  <KeyRound className="w-3 h-3" /> Replace key
                 </Button>
-              )}
-            </>
-          ) : (
-            <>
-              {eng.running && (
-                <Button size="xs" variant="ghost" onClick={() => void act(() => api.stopEngine(eng.name))}>
-                  <Power className="w-3 h-3" /> Stop
-                </Button>
-              )}
-              {!eng.builtin && eng.venv_dir && (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={Boolean(job)}
-                  title="Update engine packages"
-                  onClick={() => void act(() => api.updateEngine(eng.name))}
-                >
-                  <RefreshCw className="w-3 h-3" /> Update
-                </Button>
-              )}
-              {!eng.builtin && eng.venv_dir && (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  className="ml-auto"
-                  disabled={Boolean(job)}
-                  title="Remove engine environment (cached weights are kept)"
-                  onClick={() => void act(() => api.removeEngine(eng.name))}
-                >
-                  <Trash2 className="w-3 h-3 text-[var(--danger)]" />
-                </Button>
-              )}
-            </>
-          )}
-        </div>
+                {auth?.configured && !String(auth.source || '').startsWith('env') && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="ml-auto"
+                    title="Remove stored key"
+                    onClick={() => void act(() => api.deleteProviderSecret(eng.name))}
+                  >
+                    <Trash2 className="w-3 h-3 text-[var(--danger)]" />
+                  </Button>
+                )}
+              </>
+            ) : (
+              <>
+                {eng.running && (
+                  <Button size="xs" variant="ghost" onClick={() => void act(() => api.stopEngine(eng.name))}>
+                    <Power className="w-3 h-3" /> Stop
+                  </Button>
+                )}
+                {!eng.builtin && eng.venv_dir && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    disabled={Boolean(job)}
+                    title="Update adapter and packages for this engine"
+                    onClick={() => void act(() => api.updateEngine(eng.name))}
+                  >
+                    <RefreshCw className="w-3 h-3" /> Update
+                  </Button>
+                )}
+                {!eng.builtin && (hasWeights || eng.venv_dir) && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="ml-auto"
+                    disabled={Boolean(job) || deleting === eng.name}
+                    title="Uninstall engine environment and weights"
+                    onClick={() => {
+                      setIncludeSharedHf(false)
+                      setConfirmUninstall(eng.name)
+                    }}
+                  >
+                    <Trash2 className="w-3 h-3 text-[var(--danger)]" /> Uninstall
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </div>
     )
   }
@@ -361,11 +509,13 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
   const renderOneClickCard = (eng: HubEngine) => {
     const isCloud = eng.provider_type === 'cloud'
     const setupState = setup.stateFor(eng.name)
-    const job = setupState?.job ?? activeJobFor(eng.name)
+    const otherJob = setupState ? undefined : activeJobFor(eng.name) // e.g. an install started from the CLI
     const isConfirming = confirming === eng.name
     const weights = missingWeightsText(eng)
     const needsInstall = !eng.installed
-    const sizeText = needsInstall ? eng.specs?.disk_size || weights || 'unknown size' : weights || eng.specs?.disk_size || 'unknown size'
+    const sizeText = setupSizeText(eng) || 'unknown size'
+    const starting = setup.isStarting(eng.name)
+    const cancelled = setup.outcomeFor(eng.name) === 'cancelled'
 
     return (
       <div
@@ -388,43 +538,52 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
             }}
             onError={onError}
           />
-        ) : job ? (
-          jobProgress(job, setupState ? `Step ${setupState.step}/${setupState.steps} · ` : undefined)
+        ) : setupState ? (
+          <SetupProgress state={setupState} onCancel={() => void setup.cancel(eng.name)} />
+        ) : otherJob ? (
+          jobProgress(otherJob)
         ) : isConfirming ? (
           <div className="rounded-lg bg-[var(--bg-subtle)] p-3 space-y-2 text-xs">
             <div className="text-[var(--fg)] font-medium">
-              {needsInstall ? `Install ${eng.title}?` : `Download ${eng.title} weights?`}
+              {needsInstall ? `Download & install ${eng.title}?` : `Download ${eng.title} weights?`}
             </div>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px]">
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[11px]">
               <dt className="text-[var(--fg-faint)]">Size</dt>
               <dd className="font-mono tabular-nums text-[var(--fg)]">
                 {sizeText}
                 {needsInstall && weights && eng.specs?.disk_size && (
-                  <span className="text-[var(--fg-faint)]"> (incl. weights {weights})</span>
+                  <span className="text-[var(--fg-faint)]"> (weights {weights})</span>
                 )}
               </dd>
               <dt className="text-[var(--fg-faint)]">License</dt>
               <dd className="text-[var(--fg)]">{eng.license || '—'}</dd>
-              <dt className="text-[var(--fg-faint)]">Where</dt>
-              <dd className="font-mono text-[var(--fg-muted)] truncate" title={eng.model_dir || undefined}>
-                {needsInstall ? `~/.tts-takes/engines/${eng.name}` : eng.model_dir || '~/.cache'}
+              <dt className="text-[var(--fg-faint)]">Weights</dt>
+              <dd className="font-mono text-[var(--fg-muted)] truncate" title={eng.download_dir || undefined}>
+                {setupDestination(eng)}
               </dd>
+              {needsInstall && (
+                <>
+                  <dt className="text-[var(--fg-faint)]">Environment</dt>
+                  <dd className="font-mono text-[var(--fg-muted)] truncate">~/.tts-takes/engines/{eng.name}</dd>
+                </>
+              )}
             </dl>
             <div className="text-[11px] text-[var(--fg-faint)]">
               {needsInstall
-                ? 'Isolated Python env via uv, then the model weights. Never touches your project folders.'
-                : 'One shared copy for all projects.'}
+                ? 'An isolated Python environment (via uv), then the weights, in one step. Never touches your project folders; you can cancel any time.'
+                : 'One shared copy for all projects; you can cancel any time.'}
             </div>
             <div className="flex items-center gap-1.5 pt-0.5">
               <Button
                 size="xs"
                 variant="primary"
+                disabled={starting}
                 onClick={() => {
                   setConfirming(null)
                   void setup.start(eng)
                 }}
               >
-                <Download className="w-3 h-3" /> {needsInstall ? 'Confirm install' : 'Confirm download'}
+                <Download className="w-3 h-3" /> Confirm download
               </Button>
               <Button size="xs" variant="ghost" onClick={() => setConfirming(null)}>
                 Cancel
@@ -432,15 +591,29 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
             </div>
           </div>
         ) : (
-          <div className="flex items-center gap-2 mt-auto pt-0.5">
-            <Button size="xs" variant="secondary" onClick={() => setConfirming(eng.name)}>
-              <Download className="w-3 h-3" />
-              {needsInstall ? 'Install' : 'Download weights'}
-              <span className="font-mono tabular-nums text-[var(--fg-faint)]">{sizeText}</span>
-            </Button>
-            <span className="text-[11px] text-[var(--fg-faint)] truncate">{eng.license}</span>
+          <div className="mt-auto pt-0.5 space-y-1.5">
+            {cancelled && <div className="text-[11px] text-[var(--fg-faint)]">Download cancelled. Start again any time.</div>}
+            <div className="flex items-center gap-2 min-w-0">
+              <Button
+                size="xs"
+                variant="primary"
+                disabled={starting}
+                onClick={() => {
+                  setup.clearOutcome(eng.name)
+                  setConfirming(eng.name)
+                }}
+              >
+                <Download className="w-3 h-3" />
+                {starting ? 'Starting…' : needsInstall ? 'Download & Install' : 'Download weights'}
+                <span className="font-mono tabular-nums opacity-75">{sizeText}</span>
+              </Button>
+              <span className="text-[11px] text-[var(--fg-faint)] truncate" title={eng.license}>
+                {eng.license}
+              </span>
+            </div>
           </div>
         )}
+        {keptNote(eng)}
       </div>
     )
   }
@@ -463,6 +636,15 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
         </Button>
       )
     }
+    const running = setup.stateFor(e.name)
+    if (running) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-[var(--accent)]" title={running.job.message}>
+          <Download className="w-3 h-3" />
+          {running.job.progress != null ? `${Math.round(running.job.progress)}%` : '…'}
+        </span>
+      )
+    }
     return (
       <Button
         size="xs"
@@ -476,9 +658,23 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
           )
         }}
       >
-        <Download className="w-3 h-3" /> {e.installed ? 'Weights' : 'Install'}
+        <Download className="w-3 h-3" /> {e.installed ? 'Download weights' : 'Download & Install'}
       </Button>
     )
+  }
+
+  /** Real bytes on disk once something is downloaded, else the catalog estimate. */
+  const diskCell = (e: HubEngine) => {
+    const onDisk = (e.weights_bytes ?? 0) + (e.venv_bytes ?? 0)
+    const ram = e.specs?.ram_min_gb ? ` · ${e.specs.ram_min_gb} GB RAM` : ''
+    if (onDisk > 0) {
+      return (
+        <span title={`On disk: ${diskFootprint(e.weights_bytes, e.venv_bytes)}`}>
+          <span className="text-[var(--fg)]">{formatBytes(onDisk)}</span> on disk{ram}
+        </span>
+      )
+    }
+    return `${e.specs?.disk_size || '—'}${ram}`
   }
 
   const compareTable = (rows: HubEngine[]) => (
@@ -489,7 +685,7 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
             <th className="py-2 px-3 font-medium">Name</th>
             <th className="py-2 px-3 font-medium">Provider</th>
             <th className="py-2 px-3 font-medium">Params</th>
-            <th className="py-2 px-3 font-medium">Size</th>
+            <th className="py-2 px-3 font-medium">Disk</th>
             <th className="py-2 px-3 font-medium">Languages</th>
             <th className="py-2 px-3 font-medium">License</th>
             <th className="py-2 px-3 font-medium">Cloning / Style</th>
@@ -515,15 +711,13 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
                 </span>
               </td>
               <td className="py-2 px-3 font-mono text-[11px] tabular-nums text-[var(--fg)] whitespace-nowrap">{e.specs?.params || '—'}</td>
-              <td className="py-2 px-3 font-mono text-[11px] tabular-nums text-[var(--fg-muted)] whitespace-nowrap">
-                {e.specs?.disk_size || '—'}
-                {e.specs?.ram_min_gb ? ` · ${e.specs.ram_min_gb} GB RAM` : ''}
-              </td>
+              <td className="py-2 px-3 font-mono text-[11px] tabular-nums text-[var(--fg-muted)] whitespace-nowrap">{diskCell(e)}</td>
               <td className="py-2 px-3 font-mono text-[11px] text-[var(--fg-muted)] max-w-[200px]" title={languageList(e).join(', ')}>
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="truncate">
                     {languageSummary(e) || '—'}
                   </span>
+                  <TurkishBadge engine={e} />
                 </div>
               </td>
               <td className="py-2 px-3 text-[11px] text-[var(--fg-muted)] max-w-[140px] truncate" title={e.license}>
@@ -671,35 +865,6 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
           {filtered.length === 0 && <div className="text-xs text-[var(--fg-muted)] py-8 text-center">No models match.</div>}
         </>
       )}
-
-      {/* Audition Modal */}
-      <Modal
-        open={auditionEngine !== null}
-        onClose={() => setAuditionEngine(null)}
-        title={auditionEngine ? `Audition · ${auditionEngine.title}` : 'Audition'}
-        subtitle="Synthesize a short sample and play it in the transport bar."
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setAuditionEngine(null)}>
-              Close
-            </Button>
-            <Button variant="primary" disabled={auditionBusy || !auditionText.trim()} onClick={() => void runAudition()}>
-              <Play className="w-3.5 h-3.5" />
-              {auditionBusy ? 'Synthesizing…' : 'Generate & Play'}
-            </Button>
-          </>
-        }
-      >
-        {auditionEngine && (
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[var(--fg)]">Sample sentence</label>
-              <Textarea rows={2} value={auditionText} onChange={(e) => setAuditionText(e.target.value)} />
-            </div>
-            <EngineControls engine={auditionEngine} settings={auditionSettings} onChange={setAuditionSettings} />
-          </div>
-        )}
-      </Modal>
     </div>
   )
 }

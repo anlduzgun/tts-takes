@@ -5,7 +5,7 @@ import. Everything the main process needs to know about an engine (its settings 
 may change them, what it can do, where its model files are) is in a TOML description instead:
 
 1. `$TTS_TAKES_HOME/engines/<name>/engine.toml` (default home `~/.tts-takes`): engines added with `tts-takes engine add`;
-2. `catalog/<name>/engine.toml` shipped with tts-takes (Kokoro and Chatterbox), which `engine add` copies from;
+2. `catalog/<name>/engine.toml` shipped with tts-takes (recipes only, no weights), which `engine add` copies from;
 3. an engine named in a config as "package.module:Class" with no description: its class is imported and read, as before.
 
 An engine is a folder: engine.toml and the adapter it names ("adapter:KokoroEngine" is adapter.py in that folder, which
@@ -26,6 +26,29 @@ else:  # pragma: no cover
 def home():
     """Where tts-takes keeps the engines the user adds (their descriptions and environments)."""
     return os.path.expanduser(os.environ.get('TTS_TAKES_HOME') or os.path.join('~', '.tts-takes'))
+
+
+def _models_dir_preference():
+    try:
+        from .secrets import load_preferences  # imported here: secrets imports this module
+
+        d = load_preferences().get('models_dir')
+    except Exception:
+        return None
+    return d.strip() if isinstance(d, str) and d.strip() else None
+
+
+def models_root():
+    """The central model store, one folder per engine (`<root>/<engine>/`): $TTS_TAKES_MODELS_DIR, then the
+    `models_dir` preference (Settings → Model Storage), then `<home>/models` (default ~/.tts-takes/models).
+    Engine processes are given it as TTS_TAKES_MODELS_DIR, so they look where the page downloads to."""
+    d = os.environ.get('TTS_TAKES_MODELS_DIR') or _models_dir_preference()
+    return os.path.abspath(os.path.expanduser(d)) if d else os.path.join(home(), 'models')
+
+
+def custom_models_root():
+    """Whether the user chose a models folder (environment or preference) instead of the default one."""
+    return bool(os.environ.get('TTS_TAKES_MODELS_DIR') or _models_dir_preference())
 
 
 def _catalog():
@@ -90,15 +113,70 @@ class EngineSpec:
         spec.defaults, spec.controls = dict(engine_cls.settings), dict(engine_cls.controls)
         return spec
 
-    def model_dir(self, options=None):
-        """The folder with the engine's model files, if it keeps them in one: the config's `model_dir`, then the
-        environment variable the description names, then its default folder. None if it has no such folder."""
+    def explicit_model_dir(self, options=None):
+        """A folder the user named for this engine's model files: the config's `model_dir`, then the environment
+        variable the description names. None if neither is set."""
         options = options or {}
         d = options.get('model_dir') or (os.environ.get(self.models['dir_env']) if self.models.get('dir_env') else None)
-        d = d or self.models.get('default_dir')
-        if d and d.startswith('~/.cache/') and os.environ.get('XDG_CACHE_HOME'):  # where Linux users keep caches
-            d = os.path.join(os.environ['XDG_CACHE_HOME'], d[len('~/.cache/') :])
         return os.path.expanduser(d) if d else None
+
+    def central_model_dir(self):
+        """This engine's folder in the central model store (`models_root()/<name>`), where new downloads go."""
+        return os.path.join(models_root(), self.name)
+
+    def legacy_model_dir(self):
+        """The description's default folder when it is a cache folder (`~/.cache/...`, e.g. ~/.cache/tts-takes/kokoro,
+        where versions before the central store downloaded to), or None. Followed for reading, never downloaded to."""
+        d = self.models.get('default_dir')
+        if not d or not d.startswith('~/.cache/'):
+            return None
+        if os.environ.get('XDG_CACHE_HOME'):  # where Linux users keep caches
+            d = os.path.join(os.environ['XDG_CACHE_HOME'], d[len('~/.cache/') :])
+        return os.path.expanduser(d)
+
+    def described_model_dir(self):
+        """A default folder the description insists on (neither a cache folder nor the central store's own
+        `~/.tts-takes/models/<name>`): engines added from elsewhere that keep their files in a place of their own."""
+        d = self.models.get('default_dir')
+        if not d or d.startswith(('~/.cache/', '~/.tts-takes/models/')):
+            return None
+        return os.path.expanduser(d)
+
+    def weights_in(self, folder):
+        """Whether `folder` holds every plain model file the description lists."""
+        files = self.model_files()
+        return bool(folder and files and all(os.path.exists(os.path.join(folder, f['file'])) for f in files))
+
+    def model_dir(self, options=None):
+        """The folder with the engine's model files, if it keeps them in one: a folder the user named (config
+        `model_dir`, then the description's environment variable); else, for plain downloads, the central store if
+        the files are there, then the legacy default folder if they are there (so earlier downloads are reused, never
+        fetched again). With neither, the default folder (or the central store, when the user chose a models folder or
+        the description names none). None if the engine has no such folder."""
+        explicit = self.explicit_model_dir(options) or self.described_model_dir()
+        if explicit:
+            return explicit
+        legacy = self.legacy_model_dir()
+        if self.model_files():
+            central = self.central_model_dir()
+            if self.weights_in(central):
+                return central
+            if self.weights_in(legacy):
+                return legacy
+            if not legacy or custom_models_root():
+                return central
+        return legacy
+
+    def download_dir(self, options=None):
+        """Where missing plain model files are downloaded to: a folder the user named (or the description insists
+        on), else the central store."""
+        return self.explicit_model_dir(options) or self.described_model_dir() or self.central_model_dir()
+
+    def hf_local_dir(self, repo=None):
+        """The central-store folder for a Hugging Face model (`<root>/<name>/<owner>--<repo>`), which
+        `snapshot_download(..., local_dir=...)` fills; None if the engine has no Hugging Face model."""
+        repo = repo or self.models.get('hf_repo')
+        return os.path.join(self.central_model_dir(), repo.replace('/', '--')) if repo else None
 
     def model_files(self):
         """[{file, size, sha256}] for engines that download plain files (empty for Hugging Face models)."""
@@ -172,7 +250,7 @@ def known():
 
 
 #: the order the shipped engines are listed in (on the page, in `doctor`); engines the user adds follow, by name
-CATALOG_ORDER = ('kokoro', 'chatterbox', 'gemini-tts')
+CATALOG_ORDER = ('kokoro', 'chatterbox', 'piper', 'qwen3-tts', 'gemini-tts')
 
 
 def registry_previews():

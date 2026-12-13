@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { MessageSquarePlus, Pencil, Play, Trash2 } from 'lucide-react'
+import { Bot, MessageSquarePlus, Pencil, Play, Trash2 } from 'lucide-react'
 import type { ActiveTrack, ReviewSource } from '@/types'
 import { audioEngine, useAudioSelector } from '@/lib/audioEngine'
+import { formatAgentLabel, isAgentAuthor } from '@/lib/agentBrief'
 import { type AppEventMap, emitApp, onApp } from '@/lib/appEvents'
 import { api } from '@/lib/api'
 import { formatTime } from '@/components/InteractiveWaveform'
@@ -23,7 +24,8 @@ export function AddRegionNote({ track, start, end }: { track: ActiveTrack; start
   )
 }
 
-export function RegionNotes({ track }: { track: ActiveTrack }) {
+export function RegionNotes({ track, blind }: { track: ActiveTrack; blind?: boolean }) {
+  const hideAuthors = Boolean(blind || track.blind)
   const start = useAudioSelector((s) => s.track?.id === track.id ? s.loopStart : null)
   const end = useAudioSelector((s) => s.track?.id === track.id ? s.loopEnd : null)
   const selected = start !== null && end !== null
@@ -46,6 +48,14 @@ export function RegionNotes({ track }: { track: ActiveTrack }) {
           >
             <Play size={11} /> {formatTime(r.start_s)}–{formatTime(r.end_s)}
           </button>
+          {!hideAuthors && r.by && isAgentAuthor(r.by) && (
+            <span
+              title={`Note by ${formatAgentLabel(r.by)} (agent)`}
+              className="shrink-0 mt-1 inline-flex items-center gap-0.5 px-1 rounded text-[10px] font-medium leading-4 bg-[var(--accent-soft)] text-[var(--accent)]"
+            >
+              <Bot size={10} aria-hidden /> {formatAgentLabel(r.by)}
+            </span>
+          )}
           <button
             className="inline-flex items-start gap-2 min-w-0 py-1 text-left text-[var(--fg-muted)] hover:text-[var(--fg)] cursor-pointer"
             onClick={() => emitApp('tts:region-note', { track, range: r })}

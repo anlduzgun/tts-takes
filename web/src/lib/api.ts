@@ -1,6 +1,12 @@
 import type {
+  AgentConfig,
+  AgentCritique,
   BrowseResult,
+  CritiqueStatus,
+  CritiqueTarget,
+  DeleteWeightsResult,
   HubEngine,
+  HubStorage,
   Job,
   Notebook,
   NotebookCell,
@@ -11,20 +17,50 @@ import type {
   ProjectState,
   ProjectSummary,
   ProviderAuthStatus,
+  RemoveEngineResult,
   ScratchRunResult,
   ReviewSource,
   RegionNote,
 } from '@/types'
 
+let lastMutation = 0
+let mutationsInFlight = 0
+
+/**
+ * When this tab last changed something on the server (any non-GET request — "now" while one is still running — or a
+ * job event for this tab's project): file-watcher events that follow are our own echo, not an outside edit worth a toast.
+ */
+export function lastLocalMutationAt(): number {
+  return mutationsInFlight > 0 ? Date.now() : lastMutation
+}
+
+/** Note local activity that is not a request from `api` (e.g. a job SSE event while our job runs). */
+export function markLocalMutation() {
+  lastMutation = Date.now()
+}
+
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
+  const mutating = Boolean(init?.method && init.method.toUpperCase() !== 'GET')
   const headers: Record<string, string> = {}
   if (init?.body && !(init.body instanceof FormData)) {
     headers['Content-Type'] = 'application/json'
   }
-  const r = await fetch(url, {
-    ...init,
-    headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
-  })
+  if (mutating) {
+    markLocalMutation()
+    mutationsInFlight++
+  }
+  let r: Response
+  try {
+    r = await fetch(url, {
+      ...init,
+      headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
+    })
+  } finally {
+    if (mutating) {
+      mutationsInFlight--
+      markLocalMutation() // the server wrote while handling it: count from its answer too
+    }
+  }
   const text = await r.text()
   let data: unknown = {}
   try {
@@ -82,6 +118,12 @@ export const api = {
     req<{ regions: RegionNote[] }>(`/api/projects/${projectId}/region-note`, {
       method: 'POST',
       body: JSON.stringify({ target, ...change }),
+    }),
+  /** Apply / dismiss / reopen an agent's critique on a notebook output or a script take. */
+  updateCritiqueStatus: (pid: string, target: CritiqueTarget, id: string, status: CritiqueStatus) =>
+    req<{ critique: AgentCritique; critiques: AgentCritique[] }>(`/api/projects/${pid}/critiques/status`, {
+      method: 'POST',
+      body: JSON.stringify({ target, id, status }),
     }),
   note: (pid: string, line: string, variant: string, note: string) =>
     req<{ ok: boolean }>(`/api/projects/${pid}/note`, { method: 'POST', body: JSON.stringify({ line, variant, note }) }),
@@ -157,7 +199,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ target_ids: targetIds ?? null }),
     }),
-  forkOutput: (pid: string, nid: string, cid: string, oid: string, body: Record<string, unknown>) =>
+  /** Body: engine?, settings?, text?, seed?, label?, note?, origin? (one-line rationale shown on the new take). */
+  forkOutput: (
+    pid: string,
+    nid: string,
+    cid: string,
+    oid: string,
+    body: Record<string, unknown> & { origin?: string | null },
+  ) =>
     req<Job>(`/api/projects/${pid}/notebooks/${nid}/cells/${cid}/outputs/${oid}/fork`, {
       method: 'POST',
       body: JSON.stringify(body),
@@ -175,16 +224,34 @@ export const api = {
 
   // Model Hub & Providers
   hubEngines: (projectId?: string) =>
-    req<{ engines: HubEngine[]; home: string }>(
+    req<{ engines: HubEngine[]; home: string; models_root?: string }>(
       projectId ? `/api/hub/engines?project_id=${encodeURIComponent(projectId)}` : '/api/hub/engines',
     ),
+  /** One cancellable job: isolated environment (if missing, 0–40%) then the missing weights (40–100%). */
+  setupEngine: (name: string) =>
+    req<Job>(`/api/hub/engines/${encodeURIComponent(name)}/setup`, { method: 'POST', body: JSON.stringify({ confirm: true }) }),
+  deleteEngineWeights: (name: string, includeLegacyHf = false) =>
+    req<DeleteWeightsResult>(
+      `/api/hub/engines/${encodeURIComponent(name)}/weights?include_legacy_hf=${includeLegacyHf}`,
+      { method: 'DELETE' },
+    ),
+  hubStorage: () => req<HubStorage>('/api/hub/storage'),
   installEngine: (name: string) =>
     req<Job>(`/api/hub/engines/${encodeURIComponent(name)}/install`, { method: 'POST', body: JSON.stringify({ confirm: true }) }),
   downloadModels: (name: string) =>
     req<Job>(`/api/hub/engines/${encodeURIComponent(name)}/download`, { method: 'POST', body: JSON.stringify({ confirm: true }) }),
   updateEngine: (name: string) => req<Job>(`/api/hub/engines/${encodeURIComponent(name)}/update`, { method: 'POST' }),
   stopEngine: (name: string) => req<{ ok: boolean; stopped: number }>(`/api/hub/engines/${encodeURIComponent(name)}/stop`, { method: 'POST' }),
-  removeEngine: (name: string) => req<{ ok: boolean }>(`/api/hub/engines/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  /** Remove the engine's environment; with includeWeights its downloaded weights too (and optionally shared HF cache). */
+  removeEngine: (name: string, includeWeights = false, includeLegacyHf = false) => {
+    const params = new URLSearchParams()
+    if (includeWeights) params.set('include_weights', 'true')
+    if (includeLegacyHf) params.set('include_legacy_hf', 'true')
+    const qs = params.toString()
+    return req<RemoveEngineResult>(`/api/hub/engines/${encodeURIComponent(name)}${qs ? `?${qs}` : ''}`, {
+      method: 'DELETE',
+    })
+  },
   audition: (body: { engine: string; text: string; settings: Record<string, unknown>; seed?: number | null }) =>
     req<Job>('/api/hub/audition', { method: 'POST', body: JSON.stringify(body) }),
   saveProviderSecret: (name: string, apiKey: string, consent = true) =>
@@ -205,6 +272,9 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ api_key: apiKey || null }) },
     ),
 
+  // Agents (MCP): connection snippets for Claude Code, Codex CLI, Antigravity, Cursor, any MCP client
+  agentConfig: () => req<AgentConfig>('/api/agents/config'),
+
   // Quick Lab: one line across every ready engine, in the ~/.tts-takes/scratch project
   scratchRun: (text: string, engines?: string[]) =>
     req<ScratchRunResult>('/api/scratch/run', { method: 'POST', body: JSON.stringify({ text, engines: engines ?? null }) }),
@@ -219,6 +289,8 @@ export const api = {
     req<Preferences>('/api/preferences', { method: 'PATCH', body: JSON.stringify(patch) }),
   listJobs: (projectId?: string) =>
     req<{ jobs: Job[] }>(projectId ? `/api/jobs?project_id=${encodeURIComponent(projectId)}` : '/api/jobs'),
+  cancelJob: (jobId: string) =>
+    req<{ ok: boolean; job: Job }>(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' }),
   doctor: () => req<Record<string, unknown>>('/api/doctor'),
   browseFs: (path = '') => req<BrowseResult>(`/api/fs/browse?path=${encodeURIComponent(path)}`),
   mkdirFs: (parent: string, name: string) =>

@@ -4,15 +4,19 @@ import { api } from '@/lib/api'
 import { audioEngine } from '@/lib/audioEngine'
 import type { Preferences } from '@/types'
 import { FolderPickerModal } from '@/components/FolderPickerModal'
+import { AgentConnectCard } from '@/components/shell/AgentConnectCard'
+import { ModelStorageCard } from '@/components/shell/ModelStorageCard'
 import { Badge, Button, Card, Input } from '@/components/ui'
 
 interface Props {
   prefs: Preferences
   onUpdatePrefs: (patch: Partial<Preferences>) => Promise<void>
   onToast: (msg: string, tone?: 'ok' | 'err') => void
+  /** Reload the Model Hub's engine list (after weights are deleted or the models folder changes). */
+  onHubChanged?: () => void
 }
 
-export function SettingsView({ prefs, onUpdatePrefs, onToast }: Props) {
+export function SettingsView({ prefs, onUpdatePrefs, onToast, onHubChanged }: Props) {
   const [doctor, setDoctor] = useState<Record<string, unknown> | null>(null)
   const [lufs, setLufs] = useState(String(prefs.target_lufs))
   const [rootDir, setRootDir] = useState(prefs.default_project_root || '~/Documents')
@@ -96,6 +100,18 @@ export function SettingsView({ prefs, onUpdatePrefs, onToast }: Props) {
           </Button>
         </div>
       </Card>
+
+      <ModelStorageCard
+        modelsDir={prefs.models_dir}
+        onUpdatePrefs={onUpdatePrefs}
+        onToast={onToast}
+        onHubChanged={() => {
+          onHubChanged?.()
+          void api.doctor().then(setDoctor).catch(() => {})
+        }}
+      />
+
+      <AgentConnectCard />
 
       <Card className="p-5 space-y-4">
         <div className="flex items-center justify-between">

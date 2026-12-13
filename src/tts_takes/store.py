@@ -27,8 +27,10 @@ Writes happen under the project's lock, so the page, Claude and the terminal nev
 import glob
 import html
 import json
+import math
 import os
 import re
+import secrets as pysecrets
 import time
 import uuid
 
@@ -61,12 +63,31 @@ def _read(path):
         return json.load(f)
 
 
+REGION_KINDS = ('note', 'critique')
+CRITIQUE_STATUSES = ('open', 'applied', 'dismissed')
+EPS = 1e-6
+SAFE_NAME = re.compile(r'[A-Za-z0-9_.~-]+')
+
+
+def _now():
+    return time.strftime('%Y-%m-%dT%H:%M:%S')
+
+
+def _is_number(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
 def change_region(rec, change):
-    """Modify one note on the current recording. Call under the project lock."""
+    """Modify one note on the current recording. Call under the project lock.
+
+    A note is {id, start_s, end_s, text}; an agent's note also says who wrote it (`by`, with `created` filled in
+    when it is new) and may say what it is (`kind`: note or critique). Editing a note keeps its author, time and kind
+    unless the change gives new ones; a note written without `by` (by the person on the page) gets no other keys."""
     regions = list(rec.get('regions') or [])
     rid = change.get('id')
+    existing = None
     if rid:
-        existing = next((n for n in regions if n['id'] == rid), None)
+        existing = next((n for n in regions if n.get('id') == rid), None)
         if not existing:
             raise SystemExit('This note no longer exists. Refresh the project.')
         regions.remove(existing)
@@ -74,17 +95,106 @@ def change_region(rec, change):
         if not rid:
             raise SystemExit('Choose a note to delete.')
     else:
-        text = (change.get('text') or '').strip()
+        text = str(change.get('text') or '').strip()
         if not text:
             raise SystemExit('Write a note before saving.')
         a, b = change.get('start_s'), change.get('end_s')
         duration = rec.get('dur') or 0
-        if a is None or b is None or not (0 <= a < b <= duration) or b - a < 0.05 - 1e-6:
+        if not (_is_number(a) and _is_number(b)) or not (0 <= a < b <= duration) or b - a < 0.05 - EPS:
             raise SystemExit('Select at least 0.05 seconds within the recording.')
-        regions.append({'id': rid or uuid.uuid4().hex, 'start_s': a, 'end_s': b, 'text': text})
+        kind = change.get('kind')
+        if kind is not None and kind not in REGION_KINDS:
+            raise SystemExit(f'A note is a "note" or a "critique", not "{kind}".')
+        note = {'id': rid or uuid.uuid4().hex, 'start_s': a, 'end_s': b, 'text': text}
+        for k in ('by', 'created', 'kind'):  # an edit keeps who wrote the note, when, and what it is
+            if existing and existing.get(k) is not None:
+                note[k] = existing[k]
+        by = str(change.get('by') or '').strip()
+        if by:
+            note['by'] = by
+            if not existing and not change.get('created'):
+                note['created'] = _now()
+        if change.get('created'):
+            note['created'] = str(change['created'])
+        if kind is not None:
+            note['kind'] = kind
+        regions.append(note)
         regions.sort(key=lambda n: n['start_s'])
     rec['regions'] = regions
     return regions
+
+
+def _text_or_none(v, what):
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        raise SystemExit(f'{what} must be text.')
+    v = v.strip()
+    return v or None
+
+
+def make_critique(fields, who, duration):
+    """A new structured critique of a recording `duration` seconds long (see the contract in store.py's callers):
+    {id, by, created, summary, start_s, end_s, suggested_settings, suggested_text, suggested_engine, status}."""
+    fields = dict(fields or {})
+    summary = ' '.join(str(fields.get('summary') or '').split())
+    if not summary:
+        raise SystemExit('Write a summary for the critique.')
+    a, b = fields.get('start_s'), fields.get('end_s')
+    if (a is None) != (b is None):
+        raise SystemExit('Give both start_s and end_s, or neither.')
+    if a is not None:
+        if not (_is_number(a) and _is_number(b)):
+            raise SystemExit('start_s and end_s must be finite numbers of seconds.')
+        dur = duration if _is_number(duration) else 0
+        if not (0 <= a < b <= dur + EPS):
+            raise SystemExit(f'Choose a range within the recording (0 to {dur:.3f} s) with start_s before end_s.')
+    settings = fields.get('suggested_settings')
+    if settings is not None and not isinstance(settings, dict):
+        raise SystemExit('suggested_settings must be an object of engine settings.')
+    status = fields.get('status') or 'open'
+    if status not in CRITIQUE_STATUSES:
+        raise SystemExit(f'A critique is open, applied or dismissed, not "{status}".')
+    return {
+        'id': 'cr_' + pysecrets.token_hex(4),
+        'by': str(who or '').strip() or 'agent',
+        'created': _now(),
+        'summary': summary,
+        'start_s': a,
+        'end_s': b,
+        'suggested_settings': dict(settings) if settings else None,
+        'suggested_text': _text_or_none(fields.get('suggested_text'), 'suggested_text'),
+        'suggested_engine': _text_or_none(fields.get('suggested_engine'), 'suggested_engine'),
+        'status': status,
+    }
+
+
+def set_critique_status(rec, critique_id, status, who='you'):
+    """Mark one critique of a recording open, applied or dismissed. Returns {critique, critiques}."""
+    if status not in CRITIQUE_STATUSES:
+        raise SystemExit(f'A critique is open, applied or dismissed, not "{status}".')
+    critiques = [c for c in rec.get('critiques') or [] if isinstance(c, dict)]
+    c = next((c for c in critiques if c.get('id') == critique_id), None)
+    if c is None:
+        raise SystemExit(f'critique "{critique_id}" not found')
+    c['status'] = status
+    c['status_by'] = str(who or '').strip() or 'you'
+    c['status_changed'] = _now()
+    rec['critiques'] = critiques
+    return {'critique': c, 'critiques': critiques}
+
+
+def _duration(rec, wav):
+    """A recording's length: from its record, else measured from its file (older records may lack it)."""
+    if _is_number(rec.get('dur')):
+        return rec['dur']
+    try:
+        import soundfile as sf
+
+        info = sf.info(wav)
+        return info.frames / info.samplerate
+    except Exception:
+        return 0
 
 
 class Store:
@@ -405,11 +515,22 @@ class Store:
         )
         ranges = [
             f'- {t} · {n["start_s"]:.3f}–{n["end_s"]:.3f} s · {html.escape(" ".join(n["text"].split()), quote=False)}'
+            + (f' ({n["by"]})' if n.get('by') else '')
             for t in order
             for n in takes[t].get('regions', [])
         ]
         if ranges:
             table.extend(['', '## Region notes', *ranges])
+        crits = [
+            f'- {t} · {c.get("status", "open")} · {c.get("by") or "?"}'
+            + (f' · {c["start_s"]:.3f}–{c["end_s"]:.3f} s' if _is_number(c.get('start_s')) and _is_number(c.get('end_s')) else '')
+            + f' · {html.escape(" ".join(str(c.get("summary") or "").split()), quote=False)}'
+            for t in order
+            for c in takes[t].get('critiques') or []
+            if isinstance(c, dict)
+        ]
+        if crits:
+            table.extend(['', '## Critiques', *crits])
         events = [e for e in self.history(line) if e.get('what') != 'convert'][-30:]
         hist = [f'- {e["time"][:16].replace("T", " ")} · {_event(e)}' for e in events] or ['- nothing yet']
         n.set_block('takes', '\n'.join(['## Takes', *table, '', '## History', *hist]))
@@ -494,7 +615,7 @@ class Store:
             self.log(rec['by'], 'take', line=line, take=name, parent=rec.get('parent'), why=rec.get('origin') or None)
         self.refresh(sorted({line for line, _, _ in records}))
 
-    def region_note(self, line, name, created, change):
+    def region_note(self, line, name, created, change, who='you'):
         self.p.line(line)
         with self.p.locked():
             if line in ('.', '..') or name not in self.takes_of(line):
@@ -505,9 +626,45 @@ class Store:
                 raise SystemExit('The recording has changed. Reload before adding notes.')
             regions = change_region(rec, change)
             _write(path, rec)
-            self.log('you', 'region_note', line=line, take=name, count=len(regions))
+            self.log(who, 'region_note', line=line, take=name, count=len(regions))
             self.refresh([line])
         return regions
+
+    def _take_path(self, line, name):
+        """The .json of an existing take, refusing names that would lead outside the line's folder."""
+        ok = all(isinstance(x, str) and SAFE_NAME.fullmatch(x) and x not in ('.', '..') for x in (line, name))
+        if not ok or line.startswith('_nb_'):
+            raise SystemExit('Take not found.')
+        path = self._info(line, name)
+        if not os.path.isfile(path):
+            raise SystemExit('Take not found.')
+        return path
+
+    def add_critique(self, line, name, fields, who):
+        """Add a structured critique (an agent's proposal, see make_critique) to a take. Returns the critique."""
+        with self.p.locked():
+            path = self._take_path(line, name)
+            rec = _read(path)
+            c = make_critique(fields, who, _duration(rec, self.p.file('audio', line, name + '.wav')))
+            rec['critiques'] = [x for x in rec.get('critiques') or [] if isinstance(x, dict)] + [c]
+            _write(path, rec)
+            self.log(c['by'], 'critique', line=line, take=name, id=c['id'], summary=c['summary'])
+        self.refresh([line])
+        return c
+
+    def update_critique_status(self, line, name, critique_id, status, who='you', created=None):
+        """Mark a take's critique open, applied or dismissed. With `created`, refuse if the take was made again since.
+        Returns {critique, critiques}."""
+        with self.p.locked():
+            path = self._take_path(line, name)
+            rec = _read(path)
+            if created is not None and rec.get('created') != created:
+                raise SystemExit('The recording has changed. Reload before changing critiques.')
+            res = set_critique_status(rec, critique_id, status, who)
+            _write(path, rec)
+            self.log(who, 'critique_status', line=line, take=name, id=critique_id, status=status)
+        self.refresh([line])
+        return res
 
     def add_measurements(self, found):
         """Add measurements to existing takes: {(line, take): {measure: value}}."""
@@ -638,6 +795,10 @@ def _event(e):
         )
     if what == 'region_note':
         return f'{who} updated region notes on {t}'
+    if what == 'critique':
+        return f'{who} critiqued {t}: {q(e.get("summary", ""))}'
+    if what == 'critique_status':
+        return f'{who} marked a critique on {t} {e.get("status")}'
     if what == 'rename':
         return f'{e.get("was")} kept as {t}' + (f': {e["why"]}' if e.get('why') else '')
     if what == 'pick':

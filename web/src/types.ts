@@ -26,16 +26,27 @@ export interface HubEngine {
   builtin: boolean
   running: boolean
   running_pids: number[]
+  /** Memory the engine's running processes hold right now, in MB (null: not running, or it cannot be read). */
+  running_rss_mb?: number | null
   models_ready: boolean
   missing_models: Array<{ file: string; size?: string }>
   model_dir: string | null
   venv_dir: string | null
+  /** Bytes on disk of the downloaded weights / the isolated environment (0 for previews and cloud engines). */
+  weights_bytes?: number
+  venv_bytes?: number
+  /** Folder the weights were found in, and what kind of place that is. */
+  weights_path?: string | null
+  weights_location?: WeightsLocation
+  /** Absolute folder Download & Install puts the weights in (null: nothing to download). */
+  download_dir?: string | null
   about: string
   languages: string[]
   license: string
   specs: {
     params?: string
     disk_size?: string
+    turkish?: 'native' | 'experimental' | 'none'
     ram_min_gb?: number
     speed_note?: string
     cloning?: boolean
@@ -65,6 +76,41 @@ export interface HubEngine {
   controls: Record<string, EngineControl>
   voices: string[]
   voice_meta: Record<string, string>
+}
+
+/** central: the models folder · legacy_cache: ~/.cache/tts-takes · hf_cache: the shared Hugging Face cache. */
+export type WeightsLocation = 'central' | 'legacy_cache' | 'hf_cache' | 'custom' | 'none'
+
+export interface HubStorageItem {
+  name: string
+  title: string
+  installed: boolean
+  weights_bytes: number
+  venv_bytes: number
+  weights_path: string | null
+  weights_location: WeightsLocation
+}
+
+export interface HubStorage {
+  models_root: string
+  engines_root: string
+  total_weights_bytes: number
+  total_venv_bytes: number
+  items: HubStorageItem[]
+}
+
+export interface DeleteWeightsResult {
+  ok: boolean
+  freed_bytes: number
+  removed: string[]
+  /** Folders left in place (e.g. a shared Hugging Face cache) and why. */
+  kept: Array<{ path: string; reason: string }>
+}
+
+export interface RemoveEngineResult {
+  ok: boolean
+  venv_removed?: boolean
+  weights?: DeleteWeightsResult | null
 }
 
 export interface ProjectSummary {
@@ -101,11 +147,54 @@ export interface RegionNote {
   start_s: number
   end_s: number
   text: string
+  /** Who wrote the note: an agent slug ('claude', 'codex', …). Missing means the human. */
+  by?: string
+  /** ISO local time, filled in when an author (`by`) writes a new note. */
+  created?: string
+  kind?: 'note' | 'critique' | string
 }
+
+/** A notebook output or a script take (`created` guards against a take re-made under the same name). */
+export type CritiqueTarget = { notebook: string; cell: string; output: string } | { line: string; variant: string; created?: string }
 
 export interface ReviewSource {
   projectId: string
-  target: { notebook: string; cell: string; output: string } | { line: string; variant: string; created?: string }
+  target: CritiqueTarget
+}
+
+export type CritiqueStatus = 'open' | 'applied' | 'dismissed'
+
+/** A structured suggestion an agent left on a take. The human applies (Try fix) or dismisses it. */
+export interface AgentCritique {
+  id: string
+  by: string
+  created: string
+  summary: string
+  /** Both or neither: the stretch of audio the critique is about. */
+  start_s?: number | null
+  end_s?: number | null
+  suggested_settings?: Record<string, unknown> | null
+  suggested_text?: string | null
+  suggested_engine?: string | null
+  status: CritiqueStatus
+  status_by?: string
+  status_changed?: string
+}
+
+/** GET /api/agents/config: how to connect any MCP client to the tts-takes server. */
+export interface AgentConfig {
+  server_name: string
+  command: string
+  args: string[]
+  env: Record<string, string>
+  snippets: {
+    claude_code_cli: string
+    codex_cli: string
+    codex_toml: string
+    mcp_json: string
+  }
+  tools: Array<{ name: string; summary: string }>
+  projects_count: number
 }
 
 export interface TakeRecord {
@@ -121,10 +210,13 @@ export interface TakeRecord {
   line_text?: string
   phonemes?: string | null
   emphasis?: Record<string, number>
+  /** Who made it: 'config' | 'studio' | 'page' | 'notebook' | an agent slug. */
   by?: string
+  /** One-line rationale (an agent's "why", or the fork note). */
   origin?: string
   parent?: string | null
   created?: string
+  critiques?: AgentCritique[]
   dur?: number
   lufs?: number
   peak_db?: number
@@ -177,7 +269,6 @@ export interface NotebookOutput extends TakeRecord {
   starred: boolean
   hidden: boolean
   note: string
-  critiques?: unknown[]
   transcript_diff?: unknown
   /** Script line id this output was promoted to (persisted by promote_to_script). */
   promoted_line?: string | null
@@ -217,6 +308,8 @@ export interface NotebookCell {
   blind?: boolean
   items?: CompareItem[]
   votes?: Record<string, number>
+  /** Set only when an agent added the cell. */
+  by?: string
 }
 
 export interface Notebook {
@@ -252,7 +345,9 @@ export interface Job {
   label: string
   project_id?: string | null
   meta: Record<string, unknown>
-  status: 'queued' | 'running' | 'done' | 'failed'
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
+  /** POST /api/jobs/{id}/cancel is allowed while the job runs. */
+  cancellable?: boolean
   progress: number | null
   message: string
   logs: string[]
@@ -267,6 +362,8 @@ export interface ProjectState {
   title: string
   root: string
   short_root: string
+  /** Absolute output folder; take and notebook output `file` paths are relative to it. */
+  audio_root?: string
   config_path: string
   script: string
   export_dir: string
@@ -309,6 +406,8 @@ export interface Preferences {
   target_lufs: number
   cloud_consent: Record<string, boolean>
   default_project_root: string
+  /** Where Download & Install puts model weights; null/absent: the default ~/.tts-takes/models. */
+  models_dir?: string | null
 }
 
 export interface BrowseResult {

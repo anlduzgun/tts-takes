@@ -260,3 +260,279 @@ def test_scratch_run_no_ready_engines(env, monkeypatch):
     tc = TestClient(create_app())
     r = tc.post('/api/scratch/run', json={'text': 'Hello', 'engines': None})
     assert r.status_code == 400 and 'No ready engines' in r.json()['detail']
+
+
+# --- memory and CPU: nothing is started or re-read just to show a page or replay a clip ------------------------------
+
+
+def _no_processes(monkeypatch):
+    """Any subprocess or engine process started from here on fails the test."""
+
+    def boom(*a, **k):
+        raise AssertionError(f'started a process: {a[:1]}')
+
+    monkeypatch.setattr(engine_ops.subprocess, 'run', boom)
+    monkeypatch.setattr(engine_ops.subprocess, 'Popen', boom)
+    monkeypatch.setattr(engine_ops, 'list_voices', boom)
+
+
+def test_kokoro_voices_read_from_zip_without_engine_process(env, monkeypatch):
+    import zipfile
+
+    d = env / 'kokoro'
+    d.mkdir()
+    monkeypatch.setenv('TTS_TAKES_KOKORO_DIR', str(d))
+    spec = specs.find('kokoro')
+    _no_processes(monkeypatch)
+    engine_ops._kokoro_voices_cache.clear()
+    assert engine_ops._engine_voices(None, spec) == []  # not downloaded yet: empty, and still nothing started
+
+    path = d / 'voices-v1.0.bin'
+    with zipfile.ZipFile(path, 'w') as zf:
+        for v in ('bm_george', 'af_heart', 'am_onyx'):
+            zf.writestr(v + '.npy', b'not a real array: the names are all that is read')
+    assert engine_ops._engine_voices(None, spec) == ['af_heart', 'am_onyx', 'bm_george']
+
+    # cached by (path, mtime): a second call does not open the file again, a changed file is read again
+    opened = []
+    real = zipfile.ZipFile
+    monkeypatch.setattr(engine_ops.zipfile, 'ZipFile', lambda *a, **k: opened.append(a) or real(*a, **k))
+    assert engine_ops.kokoro_voices_on_disk(spec) == ['af_heart', 'am_onyx', 'bm_george'] and opened == []
+    with real(path, 'w') as zf:
+        zf.writestr('zf_xiaobei.npy', b'')
+    os.utime(path, ns=(1, 1))
+    assert engine_ops.kokoro_voices_on_disk(spec) == ['zf_xiaobei'] and len(opened) == 1
+
+
+def test_hf_cache_check_reads_disk_without_subprocess(env, monkeypatch):
+    monkeypatch.delenv('HF_HUB_CACHE', raising=False)
+    monkeypatch.delenv('HUGGINGFACE_HUB_CACHE', raising=False)
+    monkeypatch.setenv('HF_HOME', str(env / 'hf'))
+    _no_processes(monkeypatch)
+    spec = specs.find('chatterbox')
+    m = spec.models
+    repo, rev, files = m['hf_repo'], m['revision'], list(m['files'])
+    assert engine_ops.hf_hub_dir() == str(env / 'hf' / 'hub')
+    assert engine_ops._models_state(spec)[:2] == (False, [{'file': repo, 'size': m.get('size', '?')}])
+
+    snap = env / 'hf' / 'hub' / ('models--' + repo.replace('/', '--')) / 'snapshots'
+    other = snap / 'some-other-revision'
+    other.mkdir(parents=True)
+    for f in files:
+        (other / f).write_bytes(b'x')
+    assert not engine_ops.hf_files_cached(repo, files, rev)  # the pinned revision is what counts
+    assert engine_ops.hf_files_cached(repo, files)  # no revision asked for: any complete snapshot
+
+    (snap / rev).mkdir()
+    for f in files[:-1]:
+        (snap / rev / f).write_bytes(b'x')
+    assert not engine_ops._models_state(spec)[0]  # one file still missing
+    (snap / rev / files[-1]).write_bytes(b'x')
+    ready, missing, where = engine_ops._models_state(spec)
+    assert ready and missing == [] and where.endswith(os.path.join('hf', 'hub'))
+
+    # a branch or tag name is followed through refs/<name> to its snapshot
+    refs = snap.parent / 'refs'
+    refs.mkdir()
+    (refs / 'main').write_text(rev)
+    assert engine_ops.hf_files_cached(repo, files, 'main') and not engine_ops.hf_files_cached(repo, files, 'dev')
+
+    # and without HF_HOME, the cache is under XDG_CACHE_HOME
+    monkeypatch.delenv('HF_HOME')
+    monkeypatch.setenv('XDG_CACHE_HOME', str(env / 'xdg'))
+    assert engine_ops.hf_hub_dir() == str(env / 'xdg' / 'huggingface' / 'hub')
+
+
+def test_hub_engines_cached_but_running_state_live(env, monkeypatch):
+    from tts_takes import engine_client
+
+    engine_ops.invalidate_hub_cache()
+    built = []
+    real = engine_ops._hub_engines_static
+    monkeypatch.setattr(engine_ops, '_hub_engines_static', lambda project=None: built.append(1) or real(project))
+    procs = []
+    monkeypatch.setattr(engine_client, 'running', lambda rss=True: list(procs))
+
+    first = {e['name']: e for e in engine_ops.list_hub_engines()}
+    assert first['kokoro']['running'] is False and first['kokoro']['running_rss_mb'] is None
+    procs += [
+        {'engine': 'kokoro', 'pid': 11, 'rss_mb': 300.5},
+        {'engine': 'kokoro', 'pid': 12, 'rss_mb': 100.0},
+        {'engine': 'chatterbox', 'pid': 13, 'rss_mb': None},
+    ]
+    again = {e['name']: e for e in engine_ops.list_hub_engines()}
+    assert built == [1]  # the slow part was reused ...
+    assert again['kokoro']['running'] and again['kokoro']['running_pids'] == [11, 12]  # ... what runs is read anew
+    assert again['kokoro']['running_rss_mb'] == 400.5
+    assert again['chatterbox']['running'] and again['chatterbox']['running_rss_mb'] is None
+
+    engine_ops.invalidate_hub_cache()
+    engine_ops.list_hub_engines()
+    assert built == [1, 1]
+    # the routes that change the hub drop the cache
+    tc = TestClient(create_app())
+    monkeypatch.setattr(engine_client, 'stop', lambda name=None: 0)
+    assert tc.post('/api/hub/engines/all/stop').status_code == 200
+    engine_ops.list_hub_engines()
+    assert built == [1, 1, 1]
+
+
+def test_running_reports_rss(tmp_path, monkeypatch):
+    from tts_takes import engine_client
+
+    monkeypatch.setenv('TTS_TAKES_RUN', str(tmp_path))
+    me = os.getpid()
+    (tmp_path / 'fake-abc.json').write_text(json.dumps({'engine': 'fake', 'pid': me, 'started': 0}))
+    (tmp_path / 'fake-abc.sock').write_text('')
+    with monkeypatch.context() as m:
+        m.setattr(engine_client, '_rss_mb', lambda pids: {me: 12.5} if pids == [me] else {})
+        assert [(p['pid'], p['rss_mb']) for p in engine_client.running()] == [(me, 12.5)]
+        assert engine_client.running(rss=False)[0]['rss_mb'] is None
+
+    # the real `ps`: a number where it works, nothing (never an error) where it is missing or not allowed
+    mem = engine_client._rss_mb([me])
+    assert mem == {} or mem[me] > 0
+
+    def no_ps(*a, **k):
+        raise OSError('no ps here')
+
+    monkeypatch.setattr(engine_client.subprocess, 'run', no_ps)
+    assert engine_client._rss_mb([me]) == {}
+    assert engine_client.running()[0]['rss_mb'] is None
+
+    monkeypatch.delenv('TTS_TAKES_ENGINE_IDLE', raising=False)
+    assert engine_client.idle_seconds() == 180  # heavy models leave memory three minutes after their last take
+    monkeypatch.setenv('TTS_TAKES_ENGINE_IDLE', '45')
+    assert engine_client.idle_seconds() == 45
+
+
+def test_audio_stream_etag_304_and_ranges(env, monkeypatch):
+    from tts_takes.api import routes_fs
+
+    p, _ = _lab(env)
+    wav = os.path.join(p.out, 'audio', 'clip.wav')
+    os.makedirs(os.path.dirname(wav), exist_ok=True)
+    sf.write(wav, np.zeros(2400, dtype=np.float32), 24000, subtype='PCM_16')
+    size = os.path.getsize(wav)
+    pid = projects.pid(p.config_path)
+    url = f'/api/projects/{pid}/audio/audio/clip.wav'
+
+    def no_project(*a, **k):
+        raise AssertionError('streaming audio must not load the whole project')
+
+    monkeypatch.setattr(routes_fs, 'Project', no_project)
+    tc = TestClient(create_app())
+
+    r = tc.get(url)
+    assert r.status_code == 200 and len(r.content) == size
+    etag = r.headers['etag']
+    assert etag.startswith('"') and r.headers['cache-control'] == 'private, max-age=3600'
+
+    r304 = tc.get(url, headers={'If-None-Match': etag})
+    assert r304.status_code == 304 and r304.content == b'' and r304.headers['etag'] == etag
+    assert tc.get(url, headers={'If-None-Match': f'"other", W/{etag}'}).status_code == 304
+    assert tc.get(url, headers={'If-None-Match': '"other"'}).status_code == 200
+
+    rng = tc.get(url, headers={'Range': 'bytes=0-127'})
+    assert rng.status_code == 206 and len(rng.content) == 128
+    assert rng.headers['content-range'] == f'bytes 0-127/{size}' and rng.headers['etag'] == etag
+    tail = tc.get(url, headers={'Range': 'bytes=-10'})
+    assert tail.status_code == 206 and tail.headers['content-range'] == f'bytes {size - 10}-{size - 1}/{size}'
+    assert tc.get(url, headers={'Range': f'bytes={size}-'}).status_code == 416
+
+    # the file changed: a new ETag, so the old one no longer gives a 304
+    sf.write(wav, np.zeros(4800, dtype=np.float32), 24000, subtype='PCM_16')
+    r2 = tc.get(url, headers={'If-None-Match': etag})
+    assert r2.status_code == 200 and r2.headers['etag'] != etag
+
+    # still confined to the project's folders, and an unknown project is still a 404
+    assert tc.get(f'/api/projects/{pid}/audio/%2e%2e/%2e%2e/secret.wav').status_code in (403, 404)
+    assert tc.get('/api/projects/nope/audio/audio/clip.wav').status_code == 404
+
+
+def test_chatterbox_inference_mode_and_lazy_watermarker(monkeypatch, tmp_path):
+    import importlib.util
+    import types
+
+    monkeypatch.syspath_prepend(os.path.join(os.path.dirname(__file__), '..', 'engine', 'src'))
+    seen = {'inference': 0, 'in_inference': False, 'mps_empty': 0, 'cuda_empty': 0, 'perth': 0, 'marked': 0}
+
+    def count(what):
+        seen[what] += 1
+
+    class InferenceMode:
+        def __enter__(self):
+            seen['inference'] += 1
+            seen['in_inference'] = True
+
+        def __exit__(self, *exc):
+            seen['in_inference'] = False
+
+    class Tensor:
+        def __getattr__(self, name):  # squeeze / detach / cpu
+            return lambda: self
+
+        def numpy(self):
+            return np.linspace(-0.5, 0.5, 2400)
+
+    def generate(text, **kw):
+        assert seen['in_inference'], 'generate() ran outside torch.inference_mode()'
+        return Tensor()
+
+    class Watermarker:
+        def apply_watermark(self, y, sample_rate):
+            seen['marked'] += 1
+            return y
+
+    def new_watermarker():
+        seen['perth'] += 1
+        return Watermarker()
+
+    torch = types.SimpleNamespace(
+        inference_mode=InferenceMode,
+        manual_seed=lambda seed: None,
+        cuda=types.SimpleNamespace(is_available=lambda: False, empty_cache=lambda: count('cuda_empty')),
+        backends=types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: True)),
+        mps=types.SimpleNamespace(empty_cache=lambda: count('mps_empty')),
+    )
+    own = Watermarker()
+    models = [
+        types.SimpleNamespace(sr=24000, generate=generate, watermarker=own),
+        types.SimpleNamespace(sr=24000, generate=generate),  # a Chatterbox without a watermarker of its own
+    ]
+    tts = types.SimpleNamespace(ChatterboxTTS=types.SimpleNamespace(from_local=lambda path, dev: models.pop(0)))
+    monkeypatch.setitem(sys.modules, 'torch', torch)
+    monkeypatch.setitem(sys.modules, 'chatterbox', types.SimpleNamespace(tts=tts))
+    monkeypatch.setitem(sys.modules, 'chatterbox.tts', tts)
+    monkeypatch.setitem(sys.modules, 'perth', types.SimpleNamespace(PerthImplicitWatermarker=new_watermarker))
+
+    folder = specs.catalog_folder('chatterbox')  # the adapter in this source tree, not a copy installed earlier
+    spec = specs.read(folder)
+    mod_spec = importlib.util.spec_from_file_location('chatterbox_adapter_under_test', os.path.join(folder, 'adapter.py'))
+    mod = importlib.util.module_from_spec(mod_spec)
+    mod_spec.loader.exec_module(mod)
+    settings = {'exaggeration': 0.5, 'cfg': 0.5, 'temperature': 0.8}
+
+    def engine():
+        e = mod.ChatterboxEngine({'model_dir': str(tmp_path), 'device': 'cpu'})
+        e.spec = spec.data
+        e.load()
+        return e
+
+    eng = engine()
+    assert eng.watermarker is own and seen['perth'] == 0  # Chatterbox's own watermarker, no second one loaded
+
+    y, sr = eng.synth('Hello.', settings, 7)
+    assert sr == 24000 and y.dtype == np.float32 and len(y) == 2400
+    assert seen['inference'] == 1 and seen['mps_empty'] == 1 and seen['cuda_empty'] == 0 and seen['perth'] == 0
+
+    y2, _ = eng.synth('Hello.', {**settings, 'deepen': 0.9}, 7)
+    assert len(y2) > len(y) and seen['marked'] == 1 and seen['perth'] == 0 and seen['mps_empty'] == 2
+
+    # without one of its own, a watermarker is made only when `deepen` needs it, and only once
+    eng2 = engine()
+    eng2.synth('Hello.', settings, 7)
+    assert eng2.watermarker is None and seen['perth'] == 0
+    eng2.synth('Hello.', {**settings, 'deepen': 0.9}, 7)
+    eng2.synth('Hello.', {**settings, 'deepen': 0.9}, 7)
+    assert seen['perth'] == 1 and seen['marked'] == 3

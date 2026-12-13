@@ -52,7 +52,7 @@ def test_model_hub_and_provider_secrets(client):
     assert r.status_code == 200
     engines = {e['name']: e for e in r.json()['engines']}
     assert 'kokoro' in engines and 'chatterbox' in engines and 'gemini-tts' in engines
-    assert 'qwen3-tts-mlx' in engines and 'elevenlabs' in engines
+    assert 'qwen3-tts' in engines and 'piper' in engines and 'elevenlabs' in engines
     assert engines['gemini-tts']['provider_type'] == 'cloud'
     assert len(engines['gemini-tts']['voices']) == 30
     assert engines['gemini-tts']['auth_status']['configured'] is False

@@ -1,0 +1,103 @@
+# Engine description, read by tts-takes without importing the engine's code. See ../kokoro/engine.toml for the fields.
+name = "piper"
+title = "Piper TTS (ONNX)"
+adapter = "adapter:PiperEngine"
+about = """Tiny neural voices that read instantly on the CPU, one ONNX file per voice. Comes with a native Turkish and an
+American English voice; any other voice from rhasspy/piper-voices put in the same folder is offered too. Has no seed:
+the same settings give the same reading every time."""
+languages = ["tr-TR", "en-US", "en-GB"]
+license = "GPL-3.0 (piper-tts >= 1.3; MIT for 1.2.0; voice weights MIT/CC)"
+provider_type = "local"
+
+[specs]
+params = "15M–60M"
+disk_size = "~126 MB (TR + EN starter)"
+ram_min_gb = 1
+speed_note = "<0.05x RTF (instant on CPU)"
+turkish = "native"
+cloning = false
+style_prompt = false
+multi_speaker = false
+watermark = "None"
+homepage = "https://github.com/rhasspy/piper"
+tags = ["fast", "cpu", "onnx", "turkish"]
+
+[capabilities]
+seed = false            # deterministic: a re-roll with a new seed gives nothing new
+timings = false
+phonemes = false
+voices = "list"         # the *.onnx voices in the model folder (the adapter's list_voices())
+reference_from = false
+
+[runtime]
+kind = "python"
+python = "3.11"
+packages = ["piper-tts>=1.2.0"]   # the adapter speaks both the 1.2 and the 1.3+ API
+module = "piper"
+
+[models]
+dir_env = "TTS_TAKES_PIPER_DIR"             # or `model_dir` under [engines.piper]: a folder with the voice files
+default_dir = "~/.tts-takes/models/piper"   # the central model store (TTS_TAKES_MODELS_DIR or Settings → Model Storage)
+
+# The starter voices: one .onnx model and its .onnx.json config each, from rhasspy/piper-voices on Hugging Face.
+# Not pinned to a revision (no sha256): the voice files are stable releases. More voices: drop their .onnx and
+# .onnx.json files into the same folder.
+[[models.files]]
+file = "tr_TR-dfki-medium.onnx"
+size = "63 MB"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/tr/tr_TR/dfki/medium/tr_TR-dfki-medium.onnx"
+
+[[models.files]]
+file = "tr_TR-dfki-medium.onnx.json"
+size = "5 KB"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/tr/tr_TR/dfki/medium/tr_TR-dfki-medium.onnx.json"
+
+[[models.files]]
+file = "en_US-lessac-medium.onnx"
+size = "63 MB"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx"
+
+[[models.files]]
+file = "en_US-lessac-medium.onnx.json"
+size = "5 KB"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json"
+
+[settings.voice]
+default = "tr_TR-dfki-medium"
+kind = "voice"
+help = "A Piper voice in the model folder (its .onnx file name without the extension)."
+
+[settings.speed]
+default = 1.0
+kind = "range"
+min = 0.5
+max = 1.8
+step = 0.05
+help = "Reading speed; 1 is normal."
+
+[settings.noise_scale]
+default = 0.667
+kind = "range"
+min = 0.1
+max = 1.2
+step = 0.05
+help = "Variation in intonation. Lower = flatter and steadier, higher = livelier."
+
+[settings.noise_w]
+default = 0.8
+kind = "range"
+min = 0.1
+max = 1.2
+step = 0.05
+help = "Variation in the length of sounds. Lower = more even rhythm, higher = looser."
+
+[settings.sentence_silence]
+default = 0.2
+kind = "range"
+min = 0.0
+max = 1.5
+step = 0.05
+help = "Seconds of silence between sentences inside the line."
+
+[ui]
+order = ["voice", "speed", "sentence_silence", "noise_scale", "noise_w"]

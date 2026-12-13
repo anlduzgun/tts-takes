@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AudioWaveform,
+  Ban,
   Bookmark,
   BookOpen,
+  Bot,
   CheckCircle2,
   ChevronsUpDown,
   Cpu,
@@ -18,6 +20,7 @@ import {
   Moon,
   Play,
   Plus,
+  Power,
   Search,
   Settings,
   Share,
@@ -26,7 +29,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { api } from '@/lib/api'
+import { api, lastLocalMutationAt, markLocalMutation } from '@/lib/api'
 import { audioEngine, useAudioSelector } from '@/lib/audioEngine'
 import { emitApp, isTypingTarget } from '@/lib/appEvents'
 import { toast } from '@/lib/toast'
@@ -41,7 +44,7 @@ import { Badge, Button, Kbd, ProgressBar, SectionLabel, cn } from '@/components/
 import { Onboarding } from '@/components/shell/Onboarding'
 import { QuickLabPrompt } from '@/components/shell/QuickLabPrompt'
 import { ToastStack } from '@/components/shell/ToastStack'
-import { isEngineReady } from '@/components/shell/engineSetup'
+import { formatMemory, isEngineReady } from '@/components/shell/engineSetup'
 import { ModelHubView } from '@/views/ModelHubView'
 import { NotebookView } from '@/views/NotebookView'
 import { PresetsView } from '@/views/PresetsView'
@@ -53,6 +56,12 @@ type TopNav = 'workspace' | 'hub' | 'presets' | 'settings'
 type ProjectSubView = 'notebook' | 'script' | 'cast' | 'refs' | 'files'
 
 const isActiveJob = (j: Job) => j.status === 'queued' || j.status === 'running'
+const RELOAD_DEBOUNCE_MS = 150
+/** A watcher event this soon after our own request / job event is our own echo: reload quietly. */
+const EXTERNAL_QUIET_MS = 2500
+/** Several outside writes in a row (an agent forking three takes) toast once. */
+const EXTERNAL_TOAST_THROTTLE_MS = 8000
+const LOADED_POLL_MS = 10_000
 const ENGINE_ERROR_RE =/not installed|api key|consent|keychain|engine|model weights|missing model/i
 
 /** Views call onToast(msg,'err') for errors and onToast(msg) for confirmations. */
@@ -62,6 +71,18 @@ const onToast = (msg: string, tone: 'ok' | 'err' = 'ok') => {
 }
 
 const projectTitle = (p: ProjectSummary) => p.title || p.folder.split('/').filter(Boolean).pop() || p.folder
+
+/** SSE `project_changed`: job-driven `{project_id, kind, job_id}`, or from the file watcher (source: 'watcher'). */
+interface ProjectChangedEvent {
+  project_id?: string
+  kind?: string
+  job_id?: string
+  source?: string
+  /** Not caused by this Studio server (an MCP agent, a terminal, an editor…). */
+  external?: boolean
+  notebooks_changed?: boolean
+  script_changed?: boolean
+}
 
 export function App() {
   const [topNav, setTopNav] = useState<TopNav>('workspace')
@@ -95,6 +116,8 @@ export function App() {
   activeProjectIdRef.current = activeProjectId
   const activeNotebookIdRef = useRef(activeNotebookId)
   activeNotebookIdRef.current = activeNotebookId
+  const viewingNotebookRef = useRef(false)
+  viewingNotebookRef.current = topNav === 'workspace' && subView === 'notebook'
   const paletteOpenRef = useRef(paletteOpen)
   paletteOpenRef.current = paletteOpen
   const shortcutsOpenRef = useRef(shortcutsOpen)
@@ -222,7 +245,9 @@ export function App() {
         }
         return [job, ...prev].slice(0, 50)
       })
-      const finished = job.status === 'failed' || job.status === 'done'
+      // Our server's own work on the open project: file changes that follow are not "external".
+      if (job.project_id && job.project_id === activeProjectIdRef.current) markLocalMutation()
+      const finished = job.status === 'failed' || job.status === 'done' || job.status === 'cancelled'
       if (!finished || toastedJobs.current.has(job.id)) return
       toastedJobs.current.add(job.id)
       const engineJob = job.kind.startsWith('engine_')
@@ -238,31 +263,86 @@ export function App() {
             : undefined,
         )
       }
+      if (job.status === 'cancelled') toast.info(`${job.label}: cancelled`)
       if (engineJob) {
         refreshHub()
         if (job.status === 'done' && job.kind !== 'engine_update') toast.info(`${job.label}: done`)
       }
     })
+    // A burst of events (a cell with several targets, an install's steps) becomes one reload, RELOAD_DEBOUNCE_MS
+    // after the last of them.
+    const pending = { project: false, notebook: false, hub: false, projects: false }
+    let timer: number | undefined
+    const flush = () => {
+      timer = undefined
+      const todo = { ...pending }
+      pending.project = pending.notebook = pending.hub = pending.projects = false
+      if (todo.hub) refreshHub()
+      if (todo.projects) void reloadProjectList()
+      const pid = activeProjectIdRef.current
+      if (!pid) return
+      if (todo.project) void loadProject(pid)
+      const nid = activeNotebookIdRef.current
+      if (todo.notebook && nid) void loadNotebook(pid, nid)
+    }
+    const schedule = (what: Partial<typeof pending>) => {
+      Object.assign(pending, what)
+      window.clearTimeout(timer)
+      timer = window.setTimeout(flush, RELOAD_DEBOUNCE_MS)
+    }
+    let lastExternalToast = 0
     es.addEventListener('project_changed', (ev) => {
+      let info: ProjectChangedEvent
       try {
-        const info = JSON.parse((ev as MessageEvent).data) as { project_id?: string }
-        const pid = activeProjectIdRef.current
-        if (info.project_id && info.project_id === pid) {
-          void loadProject(pid)
-          const nid = activeNotebookIdRef.current
-          if (nid) void loadNotebook(pid, nid)
-        }
+        info = JSON.parse((ev as MessageEvent).data) as ProjectChangedEvent
       } catch {
-        // ignore
+        return
+      }
+      const pid = info.project_id
+      if (!pid) return
+      const active = activeProjectIdRef.current
+      if (info.source !== 'watcher') {
+        // Job-driven: hub too, generating may have loaded an engine into memory.
+        if (pid === active) {
+          markLocalMutation()
+          schedule({ project: true, notebook: true, hub: true })
+        }
+        return
+      }
+      // File watcher: an agent (MCP), a terminal or an editor changed project files — or our own write echoing back.
+      if (!active) {
+        schedule({ projects: true }) // workspace home: keep the project summaries current
+        return
+      }
+      if (pid !== active) return
+      // Reload in place: never audioEngine.reset() here, playback and A/B pins keep going.
+      schedule({ project: true, notebook: Boolean(info.notebooks_changed) || viewingNotebookRef.current })
+      const now = Date.now()
+      if (
+        info.external === true &&
+        now - lastLocalMutationAt() > EXTERNAL_QUIET_MS &&
+        now - lastExternalToast > EXTERNAL_TOAST_THROTTLE_MS
+      ) {
+        lastExternalToast = now
+        toast.info('Updated externally')
       }
     })
-    es.addEventListener('hub_changed', () => {
-      refreshHub()
-      const pid = activeProjectIdRef.current
-      if (pid) void loadProject(pid)
-    })
-    return () => es.close()
-  }, [loadProject, loadNotebook, refreshHub])
+    es.addEventListener('hub_changed', () => schedule({ hub: true, project: true }))
+    return () => {
+      window.clearTimeout(timer)
+      es.close()
+    }
+  }, [loadProject, loadNotebook, refreshHub, reloadProjectList])
+
+  // While an engine is in memory, keep its footprint in the header current (and notice when it unloads by itself)
+  const anyEngineLoaded = hubEngines.some((e) => e.running)
+  useEffect(() => {
+    if (!anyEngineLoaded) return
+    const t = window.setInterval(() => {
+      if (!document.hidden) refreshHub()
+    }, LOADED_POLL_MS)
+    return () => window.clearInterval(t)
+  }, [anyEngineLoaded, refreshHub])
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -353,6 +433,24 @@ export function App() {
     () => hubEngines.filter((e) => e.provider_type === 'local' && e.installed).length,
     [hubEngines],
   )
+  const loadedEngines = useMemo(() => hubEngines.filter((e) => e.provider_type === 'local' && e.running), [hubEngines])
+  const loadedMb = useMemo(() => {
+    const known = loadedEngines.filter((e) => e.running_rss_mb != null)
+    return known.length > 0 ? known.reduce((sum, e) => sum + (e.running_rss_mb || 0), 0) : null
+  }, [loadedEngines])
+  const [unloading, setUnloading] = useState(false)
+  const unloadEngines = useCallback(() => {
+    setUnloading(true)
+    void api
+      .stopEngine('all')
+      .then((r) => toast.info(r.stopped === 1 ? 'Engine unloaded from memory' : `${r.stopped} engines unloaded from memory`))
+      .catch((e: Error) => toast.error(e.message))
+      .finally(() => {
+        setUnloading(false)
+        refreshHub()
+      })
+  }, [refreshHub])
+
 
   /** Notebook ids with a queued/running job (meta.notebook_id from execute_cell / fork; label fallback). */
   const busyNotebookIds = useMemo(() => {
@@ -429,6 +527,25 @@ export function App() {
     setTopNav('workspace')
     setSubView('script')
     emitWhenReady('script', () => emitApp(name, {}))
+  }
+
+  /** Settings → Agents & MCP card, scrolled into view once rendered (and again if cards above it grew while loading). */
+  const openAgentSetup = () => {
+    setTopNav('settings')
+    let tries = 0
+    const scroll = () => {
+      const el = document.getElementById('agents-mcp-card')
+      if (!el) {
+        if (++tries < 20) window.setTimeout(scroll, 50)
+        return
+      }
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      window.setTimeout(() => {
+        const top = el.getBoundingClientRect().top
+        if (top < 0 || top > 120) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }, 600)
+    }
+    window.setTimeout(scroll, 50)
   }
 
   const openPalette = (mode: 'all' | 'projects' = 'all') => {
@@ -587,6 +704,14 @@ export function App() {
       { id: 'go:presets', group: 'Go to', label: 'Presets', icon: <Bookmark className={ic} />, run: () => setTopNav('presets') },
       { id: 'go:settings', group: 'Go to', label: 'Settings', keywords: 'preferences lufs', icon: <Settings className={ic} />, run: () => setTopNav('settings') },
       {
+        id: 'go:agents',
+        group: 'Go to',
+        label: 'Agents & MCP Setup',
+        keywords: 'mcp agent connect claude code codex antigravity cursor gemini cli integration',
+        icon: <Bot className={ic} />,
+        run: openAgentSetup,
+      },
+      {
         id: 'app:theme',
         group: 'General',
         label: prefs.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
@@ -684,14 +809,42 @@ export function App() {
             <Kbd>⌘K</Kbd>
           </button>
 
-          <button
-            onClick={() => setTopNav('hub')}
-            className="hidden lg:inline-flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-[11px] text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+          <div
+            className={cn(
+              'hidden lg:inline-flex items-center h-7 rounded-lg text-[11px]',
+              loadedEngines.length > 0 && 'bg-[var(--bg-subtle)]',
+            )}
           >
-            <Cpu className="w-3 h-3 text-[var(--local)]" />
-            <span className="font-mono tabular-nums">{localInstalledCount}</span> local
-          </button>
-
+            <button
+              onClick={() => setTopNav('hub')}
+              title={
+                loadedEngines.length > 0
+                  ? `In memory: ${loadedEngines.map((e) => e.title).join(', ')}. Open Model Hub`
+                  : 'Open Model Hub'
+              }
+              className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+            >
+              <Cpu className="w-3 h-3 text-[var(--local)]" />
+              <span className="font-mono tabular-nums">{localInstalledCount}</span> local
+              {loadedEngines.length > 0 && (
+                <span className="text-[var(--local)]">
+                  · <span className="font-mono tabular-nums">{loadedEngines.length}</span> loaded
+                  {loadedMb != null && <span className="font-mono tabular-nums"> · {formatMemory(loadedMb)}</span>}
+                </span>
+              )}
+            </button>
+            {loadedEngines.length > 0 && (
+              <button
+                onClick={unloadEngines}
+                disabled={unloading}
+                title="Unload engines from memory (frees RAM now; the next take loads the model again)"
+                aria-label="Unload engines from memory"
+                className="p-1.5 mr-0.5 rounded-md text-[var(--fg-muted)] hover:text-[var(--danger)] hover:bg-[var(--bg)] cursor-pointer disabled:opacity-50 disabled:cursor-default"
+              >
+                <Power className="w-3 h-3" />
+              </button>
+            )}
+          </div>
 
           <button
             onClick={() => setJobsDrawerOpen((v) => !v)}
@@ -893,7 +1046,9 @@ export function App() {
             />
           )}
 
-          {topNav === 'settings' && <SettingsView prefs={prefs} onUpdatePrefs={updatePrefs} onToast={onToast} />}
+          {topNav === 'settings' && (
+            <SettingsView prefs={prefs} onUpdatePrefs={updatePrefs} onToast={onToast} onHubChanged={refreshHub} />
+          )}
 
           {topNav === 'workspace' && !activeProjectId && (
             /* HOME: Quick Lab + first-run onboarding + recent projects */
@@ -906,7 +1061,13 @@ export function App() {
               </div>
 
               {globalsLoaded && readyEngines.length === 0 && (
-                <Onboarding onOpenHub={() => setTopNav('hub')} />
+                <Onboarding
+                  onOpenHub={() => setTopNav('hub')}
+                  engines={hubEngines}
+                  jobs={jobs}
+                  onRefresh={refreshHub}
+                  onToast={onToast}
+                />
               )}
 
               <QuickLabPrompt
@@ -1127,6 +1288,7 @@ export function App() {
                         )}
                       >
                         {j.status === 'done' && <CheckCircle2 className="w-3 h-3" />}
+                        {j.status === 'cancelled' && <Ban className="w-3 h-3" />}
                         {j.status}
                       </span>
                     </div>

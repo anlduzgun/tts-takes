@@ -212,3 +212,17 @@ def save_preferences(updates):
         f.write('\n')
     os.replace(tmp, path)
     return prefs
+
+
+def missing_cloud_consent(engine_names):
+    """Why an engine of `engine_names` may not run yet: the first one that sends text to a cloud API without the
+    person's consent (given in Model Hub), as the message to show; None when all may run. The studio and the MCP
+    server ask the same question, so an agent can never synthesize with a cloud engine the person has not allowed."""
+    from .specs import find
+
+    consented = load_preferences().get('cloud_consent') or {}
+    for eng in engine_names:
+        s = find(eng)
+        if s.provider_type == 'cloud' and not consented.get(eng):
+            return f'{s.title} sends text to a cloud API. Confirm cloud consent in Model Hub first.'
+    return None

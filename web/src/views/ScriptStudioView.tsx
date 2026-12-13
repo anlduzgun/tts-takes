@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ClipboardCopy,
   Dices,
   Download,
   Edit3,
@@ -10,6 +11,7 @@ import {
   EyeOff,
   FileText,
   FolderOpen,
+  GitCompareArrows,
   GitFork,
   MessageSquare,
   Play,
@@ -22,11 +24,15 @@ import { api } from '@/lib/api'
 import { audioEngine, useAudioSelector } from '@/lib/audioEngine'
 import { toast } from '@/lib/toast'
 import { onApp } from '@/lib/appEvents'
-import type { ActiveTrack, Job, ProjectState, ScriptLine, TakeRecord } from '@/types'
+import { copyText } from '@/lib/clipboard'
+import { buildScriptLineBrief, isAgentAuthor, openCritiques, type CritiqueFix } from '@/lib/agentBrief'
+import type { ActiveTrack, AgentCritique, Job, ProjectState, ScriptLine, TakeRecord } from '@/types'
 import { FolderPickerModal } from '@/components/FolderPickerModal'
 import { Badge, Button, EmptyState, Input, Modal, Textarea, cn } from '@/components/ui'
 import { TakeLaneRow, type TakeLaneAction } from '@/components/takes/TakeLaneRow'
 import { TakeLaneShimmer } from '@/components/takes/TakeLaneShimmer'
+import { AgentCritiques } from '@/components/takes/AgentCritiques'
+import { compareAB } from '@/components/takes/compareAB'
 import { TweakDrawer, type TweakValues } from '@/components/takes/TweakDrawer'
 import { buildLineage, computeDiffChips, randomSeed, type LineageNode } from '@/components/takes/diffChips'
 import { useRovingTakes } from '@/components/takes/useRovingTakes'
@@ -53,7 +59,8 @@ function lineTrack(pid: string, lineId: string, takeName: string, rec: TakeRecor
     subtitle: [rec.engine, voice].filter(Boolean).join(' · '),
     engine: rec.engine,
     providerType: rec.provider_type,
-    url: `/api/projects/${pid}/audio/${rec.file}`,
+    // a take's file can be made again under the same name: the time it was made keeps the browser's cache honest
+    url: `/api/projects/${pid}/audio/${rec.file}${rec.created ? `?v=${encodeURIComponent(rec.created)}` : ''}`,
     lufs: rec.lufs,
     peakDb: rec.peak_db,
     dur: rec.dur,
@@ -324,6 +331,21 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
     }
   }
 
+  /** "Try fix" on an agent critique: a variant with only the suggested changes; the rationale becomes its note/origin. */
+  const tryCritiqueFix = async (lineId: string, name: string, c: AgentCritique, fix: CritiqueFix) => {
+    const rec = projectRef.current.files[lineId]?.[name]
+    await startVariant(lineId, name, { ...fix, note: `Fix: ${c.summary}` }, `${name} · fix`, fix.engine || rec?.engine)
+  }
+
+  const copyLineBrief = async (line: ScriptLine) => {
+    const brief = buildScriptLineBrief(project, line, project.files[line.id] || {}, notes, {
+      picked: picks[line.id] ?? null,
+      hidden: hidden[line.id] || [],
+    })
+    if (await copyText(brief)) toast.info('Agent brief copied — paste into Claude, Codex, or Antigravity')
+    else toast.error('Couldn’t copy the brief to the clipboard.')
+  }
+
   // A new take on the line retires the oldest pending shimmer there.
   useEffect(() => {
     setPending((prev) => {
@@ -362,7 +384,7 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
       setPending((prev) => {
         const i = prev.findIndex((p) => p.jobId === job.id)
         if (i < 0) return prev
-        if (job.status === 'failed') return prev.filter((p) => p.jobId !== job.id) // App toasts the error
+        if (job.status === 'failed' || job.status === 'cancelled') return prev.filter((p) => p.jobId !== job.id) // App toasts it
         if (prev[i].status === job.status) return prev
         const copy = [...prev]
         copy[i] = { ...copy[i], status: job.status }
@@ -731,6 +753,16 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
             <Button
               size="xs"
               variant="ghost"
+              className="opacity-60 group-hover/line:opacity-100 focus-visible:opacity-100 transition-opacity"
+              onClick={() => void copyLineBrief(line)}
+              title="Copy brief · this line, its takes and your notes as Markdown for any agent (Claude Code, Codex, Gemini, Antigravity, Cursor)"
+              aria-label="Copy brief"
+            >
+              <ClipboardCopy className="w-3 h-3" />
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
               disabled={castCount === 0}
               onClick={() => void generateLines([line.id])}
               title="Generate missing takes for this line"
@@ -784,6 +816,10 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
               const key = takeKey(line.id, name)
               const track = lineTrack(project.id, line.id, name, rec)
               const parentRec = rec.parent ? lineFiles[rec.parent] : undefined
+              // Agent takes whose parent is on this line: one click to hear before (A) / after (B).
+              const parentTrack =
+                parentRec && rec.parent && isAgentAuthor(rec.by) ? lineTrack(project.id, line.id, rec.parent, parentRec) : null
+              const hasOpenCritiques = openCritiques(rec.critiques).length > 0
               const chips = parentRec
                 ? computeDiffChips(diffSource(parentRec, line.text), diffSource(rec, line.text))
                 : []
@@ -801,6 +837,31 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
                   return n
                 })
               }
+              const noteEl =
+                editingNote ? (
+                  <input
+                    autoFocus
+                    placeholder="Listening note… (↵ save · Esc cancel)"
+                    value={noteVal}
+                    onChange={(e) => setNoteDrafts((p) => ({ ...p, [key]: e.target.value }))}
+                    onBlur={() => finishNote(true)}
+                    onKeyDown={(e) => {
+                      e.stopPropagation()
+                      if (e.key === 'Enter') finishNote(true)
+                      if (e.key === 'Escape') finishNote(false)
+                    }}
+                    className="w-full max-w-xl h-6 px-2 text-[11px] rounded bg-[var(--bg-subtle)] text-[var(--fg)] placeholder:text-[var(--fg-faint)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
+                  />
+                ) : note ? (
+                  <button
+                    type="button"
+                    onClick={() => setNoteEditing(key)}
+                    className="text-left text-[11px] italic text-[var(--fg-muted)] hover:text-[var(--fg)] cursor-pointer truncate max-w-xl"
+                    title="Edit note"
+                  >
+                    “{note}”
+                  </button>
+                ) : undefined
               const actions: TakeLaneAction[] = [
                 {
                   key: 'pick',
@@ -835,6 +896,17 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
                   icon: <Dices className="w-3.5 h-3.5" />,
                   onClick: () => void reroll(line.id, name),
                 },
+                ...(parentTrack
+                  ? [
+                      {
+                        key: 'parent-ab',
+                        label: 'Compare with parent (A/B)',
+                        icon: <GitCompareArrows className="w-3.5 h-3.5" />,
+                        active: slotA?.id === parentTrack.id && slotB?.id === track.id,
+                        onClick: () => compareAB(parentTrack, track),
+                      } satisfies TakeLaneAction,
+                    ]
+                  : []),
                 {
                   key: 'a',
                   label: slotA?.id === track.id ? 'Unpin A' : 'Pin as A for comparison',
@@ -869,6 +941,8 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
                     label={name}
                     engine={rec.engine}
                     providerType={rec.provider_type}
+                    author={rec.by}
+                    origin={rec.origin && rec.origin !== 're-roll' ? rec.origin : null}
                     dur={rec.dur}
                     lufs={rec.lufs}
                     pitchHz={rec.pitch_hz}
@@ -893,29 +967,20 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
                       ) : undefined
                     }
                     footer={
-                      editingNote ? (
-                        <input
-                          autoFocus
-                          placeholder="Listening note… (↵ save · Esc cancel)"
-                          value={noteVal}
-                          onChange={(e) => setNoteDrafts((p) => ({ ...p, [key]: e.target.value }))}
-                          onBlur={() => finishNote(true)}
-                          onKeyDown={(e) => {
-                            e.stopPropagation()
-                            if (e.key === 'Enter') finishNote(true)
-                            if (e.key === 'Escape') finishNote(false)
-                          }}
-                          className="w-full max-w-xl h-6 px-2 text-[11px] rounded bg-[var(--bg-subtle)] text-[var(--fg)] placeholder:text-[var(--fg-faint)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
-                        />
-                      ) : note ? (
-                        <button
-                          type="button"
-                          onClick={() => setNoteEditing(key)}
-                          className="text-left text-[11px] italic text-[var(--fg-muted)] hover:text-[var(--fg)] cursor-pointer truncate max-w-xl"
-                          title="Edit note"
-                        >
-                          “{note}”
-                        </button>
+                      editingNote || note || hasOpenCritiques ? (
+                        <>
+                          {noteEl}
+                          {hasOpenCritiques && (
+                            <AgentCritiques
+                              projectId={project.id}
+                              target={{ line: line.id, variant: name, created: rec.created }}
+                              critiques={rec.critiques}
+                              track={track}
+                              onTryFix={(c, fix) => tryCritiqueFix(line.id, name, c, fix)}
+                              onChanged={() => onReload()}
+                            />
+                          )}
+                        </>
                       ) : undefined
                     }
                   />
@@ -973,7 +1038,7 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
           {project.editable && (
             <>
               <Button size="sm" variant="ghost" onClick={() => setImportOpen(true)}>
-                <Upload className="w-3.5 h-3.5" /> Paste Script
+                <Upload className="w-3.5 h-3.5" /> Paste Full Script
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setAddOpen(true)}>
                 <Plus className="w-3.5 h-3.5" /> Add Line
@@ -1017,7 +1082,7 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
                 <Plus className="w-3.5 h-3.5" /> Add Line
               </Button>
               <Button variant="secondary" onClick={() => setImportOpen(true)}>
-                <Upload className="w-3.5 h-3.5" /> Paste Full Script
+                <Upload className="w-3.5 h-3.5" /> Paste Script
               </Button>
             </>
           }

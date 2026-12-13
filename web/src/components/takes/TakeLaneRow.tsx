@@ -1,7 +1,8 @@
 import React from 'react'
-import { Pause, Play, Star } from 'lucide-react'
+import { Bot, Pause, Play, Star } from 'lucide-react'
 import type { ActiveTrack } from '@/types'
 import { audioEngine, useAudioSelector } from '@/lib/audioEngine'
+import { formatAgentLabel, isAgentAuthor } from '@/lib/agentBrief'
 import { InteractiveWaveform } from '@/components/InteractiveWaveform'
 import { cn } from '@/components/ui'
 import { RegionNotes } from './RegionNotes'
@@ -42,6 +43,10 @@ export interface TakeLaneRowProps {
   label: string
   engine?: string
   providerType?: 'local' | 'cloud'
+  /** Who made the take. Agent authors ('claude', 'codex', …) get a small pill next to the engine (not in blind mode). */
+  author?: string | null
+  /** One-line rationale (an agent's "why", a fork note). Shown muted and truncated; full text in the tooltip. */
+  origin?: string | null
   dur?: number | null
   lufs?: number | null
   pitchHz?: number | null
@@ -111,6 +116,8 @@ export function TakeLaneRow({
   label,
   engine,
   providerType,
+  author,
+  origin,
   dur,
   lufs,
   pitchHz,
@@ -138,6 +145,8 @@ export function TakeLaneRow({
   const isPlaying = useAudioSelector((s) => s.track?.id === track.id && s.playing)
   const slot = useAudioSelector((s) => (s.slotA?.id === track.id ? 'A' : s.slotB?.id === track.id ? 'B' : null))
   const overMax = Boolean(maxDuration && dur && dur > maxDuration)
+  const agentLabel = !blind && isAgentAuthor(author) ? formatAgentLabel(author as string) : null
+  const why = !blind && origin ? origin.trim() : ''
 
   return (
     <div
@@ -201,18 +210,29 @@ export function TakeLaneRow({
               </span>
             )}
           </div>
-          {!blind && engine && (
-            <div className="mt-0.5 flex items-center gap-1.5">
-              <span
-                className={cn(
-                  'shrink-0 px-1.5 py-px rounded text-[10px] font-medium leading-tight',
-                  providerType === 'cloud'
-                    ? 'bg-[var(--cloud-soft)] text-[var(--cloud)]'
-                    : 'bg-[var(--local-soft)] text-[var(--local)]',
-                )}
-              >
-                {engine}
-              </span>
+          {!blind && (engine || agentLabel) && (
+            <div className="mt-0.5 flex items-center gap-1 min-w-0 overflow-hidden">
+              {engine && (
+                <span
+                  className={cn(
+                    'shrink-0 px-1.5 py-px rounded text-[10px] font-medium leading-tight',
+                    providerType === 'cloud'
+                      ? 'bg-[var(--cloud-soft)] text-[var(--cloud)]'
+                      : 'bg-[var(--local-soft)] text-[var(--local)]',
+                  )}
+                >
+                  {engine}
+                </span>
+              )}
+              {agentLabel && (
+                <span
+                  title={`Proposed by ${agentLabel} (agent) · you decide whether to keep it`}
+                  className="min-w-0 inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[10px] font-medium leading-tight bg-[var(--accent-soft)] text-[var(--accent)]"
+                >
+                  <Bot className="w-2.5 h-2.5 shrink-0" aria-hidden />
+                  <span className="truncate">{agentLabel}</span>
+                </span>
+              )}
             </div>
           )}
           {((!blind && diffChips && diffChips.length > 0) || labelExtra) && (
@@ -276,9 +296,21 @@ export function TakeLaneRow({
         )}
       </div>
 
+      {why && (
+        <div className="flex">
+          <div className={cn('shrink-0', LANE_COLS.lead)} />
+          <div className="shrink-0 w-8 ml-2" />
+          <p
+            title={origin ?? undefined}
+            className="flex-1 min-w-0 ml-2 max-w-xl truncate text-[11px] leading-4 text-[var(--fg-faint)]"
+          >
+            {why}
+          </p>
+        </div>
+      )}
       {track.review && (
         <div className="@[720px]:ml-[96px]">
-          <RegionNotes track={track} />
+          <RegionNotes track={track} blind={blind} />
         </div>
       )}
       {footer && (

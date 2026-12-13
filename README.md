@@ -39,13 +39,19 @@ engines that need different package versions (Kokoro and Chatterbox need differe
 tts-takes engines                  # what there is
 tts-takes engine add kokoro        # small and fast: ~130 MB of packages, then 353 MB of model files on first use
 tts-takes engine add chatterbox    # more natural, slower, larger: ~1 GB incl. PyTorch, then 3 GB of weights on first use
+tts-takes engine add piper         # tiny, instant on CPU, native Turkish + English voices: ~126 MB of voices
+tts-takes engine add qwen3-tts     # Qwen3-TTS through MLX (Apple Silicon), style prompts: ~1.3 GB of weights
 ```
+
+On the page, **Model Hub → Download & Install** does both steps in one job: it makes the engine's environment, then
+downloads its model files, after showing their size, licence and destination folder. The job can be cancelled at any
+point, and nothing half-finished is left behind.
 
 `tts-takes doctor` shows what is installed and what is missing, with the fix for each. (To run an engine from an
 environment of your own instead, set `python = "..."` under `[engines.<name>]` in the config.)
 
 **Each engine runs as one process that keeps its model loaded**, shared by the page, Claude and the terminal, so only
-the first take after a while waits for the model (Chatterbox: about 20 s). It stops after 10 minutes without use and
+the first take after a while waits for the model (Chatterbox: about 20 s). It stops after 3 minutes without use and
 frees its memory. `tts-takes engines` shows which are running, `tts-takes engine stop` stops them now, and
 `TTS_TAKES_ENGINE_IDLE=0` stops each one right after use.
 
@@ -61,9 +67,15 @@ with, so a new release cannot change the voice or break a take unnoticed.
 | The `tts-takes` command | uv's tool folder (`uv tool dir`) | ~100 MB | |
 | Each engine's description and Python environment | `~/.tts-takes/engines/<name>/` | Kokoro ~130 MB, Chatterbox ~1 GB | `TTS_TAKES_HOME` |
 | The home page's project list | `~/.tts-takes/projects.toml` | tiny | `TTS_TAKES_HOME` |
-| Kokoro's model files | `~/.cache/tts-takes/kokoro/` (`$XDG_CACHE_HOME/tts-takes/kokoro/` if set) | 353 MB | `TTS_TAKES_KOKORO_DIR`, or `model_dir` under `[engines.kokoro]` |
-| Chatterbox's weights | the Hugging Face cache, `~/.cache/huggingface/hub/models--ResembleAI--chatterbox/`, shared with other programs that use Hugging Face | ~3 GB | `HF_HOME`, or a folder of your own with `TTS_TAKES_CHATTERBOX_DIR` / `model_dir` |
+| Every engine's model files (the model store) | `~/.tts-takes/models/<name>/`; Hugging Face models in `~/.tts-takes/models/<name>/<owner>--<repo>/` | Kokoro 353 MB, Piper ~126 MB, Qwen3-TTS ~1.3 GB, Chatterbox ~3 GB | **Settings → Model Storage**, `TTS_TAKES_MODELS_DIR`, or one engine's folder with `TTS_TAKES_<ENGINE>_DIR` / `model_dir` under `[engines.<name>]` |
 | Everything of a project: takes, line notes, log, export | the project's folder (`takes/`, `lines/`) | ~100–300 KB per take | `out` and `lines` in its config |
+
+Model files downloaded by earlier versions are still found where they are and never downloaded again: Kokoro's in
+`~/.cache/tts-takes/kokoro/` (`$XDG_CACHE_HOME/tts-takes/kokoro/` if set), Chatterbox's in the Hugging Face cache
+(`~/.cache/huggingface/hub/models--ResembleAI--chatterbox/`). **Settings → Model Storage** and Model Hub show how much
+each engine takes on disk (weights and environment) and remove either with two clicks. Weights in the shared Hugging Face
+cache are deleted only when you ask for that explicitly, because other programs may use them. Changing the models
+folder does not move files that are already downloaded.
 
 Nothing is written anywhere else (nothing in this repository's folder, nothing system-wide). `tts-takes doctor` shows
 the folders in use. To remove tts-takes completely:
@@ -71,8 +83,8 @@ the folders in use. To remove tts-takes completely:
 ```bash
 tts-takes engine remove kokoro && tts-takes engine remove chatterbox
 uv tool uninstall tts-takes
-rm -rf ~/.tts-takes ~/.cache/tts-takes
-rm -rf ~/.cache/huggingface/hub/models--ResembleAI--chatterbox   # unless another program uses these weights
+rm -rf ~/.tts-takes ~/.cache/tts-takes   # environments, the model store and older Kokoro downloads
+rm -rf ~/.cache/huggingface/hub/models--ResembleAI--chatterbox   # older Chatterbox downloads, unless another program uses them
 ```
 
 Your projects stay where they are.
@@ -328,6 +340,28 @@ takes unless you ask, and leaves takes you hid alone. Its tools: `overview`, `li
 Prefer the command line? `claude mcp add tts-takes --scope project -- "$(which tts-takes)" mcp "$PWD/tts-takes.toml"`
 does the same as `connect-claude`.
 
+### Any agent, every project
+
+`tts-takes mcp` without a config serves every project on your list, so you connect once for all of them:
+
+```bash
+claude mcp add --scope user tts-takes -- "$(which tts-takes)" mcp     # Claude Code
+codex mcp add tts-takes -- "$(which tts-takes)" mcp                    # Codex CLI
+```
+
+For Antigravity, Cursor or any other MCP client, **Settings → Agents & MCP** has the MCP JSON with this machine's
+paths. Every tool takes an optional `project` (its id, folder, config path or title). Without it, the server uses the
+project in the current folder, or the only project on the list. The agent's name comes from the client (`claude`,
+`codex`, `antigravity`, `gemini`, …) and is shown on everything it makes. Set `TTS_TAKES_AGENT` to name a client that
+does not send its name.
+
+More tools for working with you: `list_projects`, `list_notebooks`, `read_notebook`, `add_notebook_cell`,
+`fork_notebook_output`, `add_region_note`, `add_critique` and `slice_audio`. `slice_audio` cuts a range, with a little
+padding, into `<out>/.slices/`, which you can pass to a tool that can listen. The agent proposes and you decide:
+agents fork new candidates and leave critiques, but they don't overwrite or pick takes unless you ask. A critique
+shows under its take with **Try fix** and **×**. **Copy brief** on a notebook cell or script line copies a summary to
+paste into any agent. Changes an agent makes show up on the open page within a couple of seconds.
+
 ## The manifest
 
 ```json
@@ -355,7 +389,7 @@ older text of the line has `old_text`, that text. A take's `note` is included wh
 tts-takes engines                 # what there is: added or not, running or not
 tts-takes engine add kokoro       # from the catalog, or: tts-takes engine add path/to/my-engine/
 tts-takes engine update kokoro    # newer description and adapter from the catalog, packages as it pins them
-tts-takes engine remove kokoro    # its model files stay in ~/.cache
+tts-takes engine remove kokoro    # its model files stay in ~/.tts-takes/models (Model Hub can delete them too)
 ```
 
 `engine add` copies the engine's folder to `~/.tts-takes/engines/<name>/` (set `TTS_TAKES_HOME` to move it) and makes
@@ -409,6 +443,10 @@ downloads or calls them only when you install and use them, and each comes with 
 | Kokoro-82M | speech model and its voices | Apache 2.0. Trained, per its model card, on permissive or non-copyrighted audio (public domain, Apache/MIT, and some CC BY 3.0/4.0 sets). | [hexgrad/Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) |
 | `kokoro-v1.0.onnx`, `voices-v1.0.bin` | Kokoro converted to ONNX, 325 MB + 28 MB | Apache 2.0 (the model's licence; the kokoro-onnx project states "kokoro model: Apache 2.0") | [kokoro-onnx release model-files-v1.0](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) |
 | `kokoro-onnx` | runtime for the above | MIT | [thewh1teagle/kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) |
+| Piper (`piper-tts`) | speech runtime | MIT up to 1.2 ([rhasspy/piper](https://github.com/rhasspy/piper)); GPL-3.0 from 1.3, which is developed in [OHF-Voice/piper1-gpl](https://github.com/OHF-Voice/piper1-gpl). The catalog asks for `piper-tts>=1.2.0`, so a new install gets the GPL-3.0 release. | [PyPI piper-tts](https://pypi.org/project/piper-tts/) |
+| Piper voices (`tr_TR-dfki-medium`, `en_US-lessac-medium`, …) | model files, ~63 MB each | Each voice has its own licence, given in the `MODEL_CARD` next to it. Check it before commercial use. | [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) |
+| Qwen3-TTS (MLX conversions) | speech model, ~1.3 GB at 4-bit | Apache 2.0 | [mlx-community](https://huggingface.co/mlx-community), from [QwenLM/Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) |
+| `mlx-audio` | runtime for the above (Apple Silicon) | MIT | [Blaizzy/mlx-audio](https://github.com/Blaizzy/mlx-audio) |
 
 Worth knowing before you ship a product built on these environments (not this tool):
 

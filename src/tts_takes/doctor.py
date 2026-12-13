@@ -3,6 +3,7 @@
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -132,23 +133,38 @@ def doctor(config_path):
     return problems
 
 
+def mcp_command():
+    """How to start `tts-takes` from an MCP client: (command, args before `mcp`). The tts-takes next to this Python
+    first, then the one on PATH, else this Python with `-m tts_takes`."""
+    exe = os.path.join(os.path.dirname(sys.executable), 'tts-takes')
+    if os.path.exists(exe):
+        return exe, []
+    found = shutil.which('tts-takes')
+    if found:
+        return found, []
+    return sys.executable, ['-m', 'tts_takes']
+
+
+def mcp_env():
+    """The variables of this environment the MCP server needs too (where engines and models are): TTS_TAKES_*,
+    HF_HOME and HF_HUB_OFFLINE."""
+    keep = ('HF_HOME', 'HF_HUB_OFFLINE')
+    return {k: v for k, v in sorted(os.environ.items()) if k.startswith('TTS_TAKES_') or k in keep}
+
+
 def connect_claude(config_path, name='tts-takes'):
     """Add (or update) this project in .mcp.json next to the config, the file Claude Code reads for project servers."""
     config_path = os.path.abspath(config_path)
     if not os.path.exists(config_path):
         raise SystemExit(f'no config at {config_path}')
     root = os.path.dirname(config_path)
-    exe = os.path.join(os.path.dirname(sys.executable), 'tts-takes')
-    if not os.path.exists(exe):
-        exe = sys.executable
-        args = ['-m', 'tts_takes', 'mcp', config_path]
-    else:
-        args = ['mcp', config_path]
+    exe, prefix = mcp_command()
+    args = [*prefix, 'mcp', config_path]
     path = os.path.join(root, '.mcp.json')
     data = json.load(open(path)) if os.path.exists(path) else {}
     old = data.setdefault('mcpServers', {}).get(name)
     entry = {'command': exe, 'args': args}
-    env = {k: v for k, v in os.environ.items() if k.startswith('TTS_TAKES_') or k in ('HF_HOME', 'HF_HUB_OFFLINE')}
+    env = mcp_env()
     if env:  # model locations set in this shell must reach the server Claude Code starts
         entry['env'] = env
     data['mcpServers'][name] = entry
