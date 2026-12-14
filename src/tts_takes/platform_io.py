@@ -3,6 +3,7 @@
 import contextlib
 import errno
 import os
+import threading
 import time
 
 
@@ -12,6 +13,39 @@ def relative_path(path, start):
         return os.path.relpath(path, start)
     except ValueError:
         return os.path.abspath(path)
+
+
+def temp_path(path):
+    """A per-process, per-thread temp sibling next to `path` so concurrent writers never clash."""
+    return f'{path}.{os.getpid()}.{threading.get_ident()}.tmp'
+
+
+def _retry_windows_access(fn, *args, **kwargs):
+    """Retry brief Windows PermissionError spikes (antivirus, indexer, or a closing reader handle)."""
+    if os.name != 'nt':
+        return fn(*args, **kwargs)
+    for attempt in range(25):
+        try:
+            return fn(*args, **kwargs)
+        except PermissionError:
+            if attempt == 24:
+                raise
+            time.sleep(0.02 * (attempt // 5 + 1))
+
+
+def replace_file(src, dst):
+    """Atomic file replace with brief retry on Windows transient PermissionError."""
+    return _retry_windows_access(os.replace, src, dst)
+
+
+def read_text(path, encoding='utf-8'):
+    """Read a text file with brief retry on Windows transient PermissionError."""
+
+    def _read():
+        with open(path, encoding=encoding) as f:
+            return f.read()
+
+    return _retry_windows_access(_read)
 
 
 @contextlib.contextmanager

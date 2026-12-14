@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ${{ matrix.os }}
@@ -13,8 +17,8 @@ jobs:
         os: [ubuntu-latest, macos-latest]
         python: ["3.10", "3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       # The engines (and their gigabytes of models) are not installed here: the tests cover everything around them.
@@ -26,8 +30,8 @@ jobs:
   windows-notebook:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - run: python -m pip install -e ./engine -e ".[test]"
@@ -43,8 +47,8 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: "24"
       - run: npm ci
@@ -58,7 +62,7 @@ jobs:
       TTS_CONTAINER: tts-takes-ci
       TTS_PROJECTS_DIR: ${{ github.workspace }}/tts-takes-projects
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Prepare the project mount for the studio user
         run: sudo install -d -o 1000 -g 1000 "$TTS_PROJECTS_DIR"
       - run: docker compose up --build --detach --wait

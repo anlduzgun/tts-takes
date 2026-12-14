@@ -20,6 +20,7 @@ import time
 
 from . import scriptfile
 from .generate import synth_single
+from .platform_io import read_text, replace_file, temp_path
 from .specs import find
 from .store import _duration, change_region, make_critique, set_critique_status
 
@@ -46,19 +47,18 @@ def _nb_path(project, notebook_id):
 
 
 def _read_nb(path):
-    with open(path, encoding='utf-8') as f:
-        return json.load(f)
+    return json.loads(read_text(path))
 
 
 def _write_nb(project, notebook_id, data):
     os.makedirs(project.notebooks_dir, exist_ok=True)
     data['updated'] = _now()
     path = _nb_path(project, notebook_id)
-    tmp = path + '.tmp'
+    tmp = temp_path(path)
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
         f.write('\n')
-    os.replace(tmp, path)
+    replace_file(tmp, path)
     return data
 
 
@@ -166,7 +166,7 @@ def delete_notebook(project, notebook_id):
         if not os.path.exists(path):
             raise SystemExit(f'notebook "{notebook_id}" not found')
         os.makedirs(os.path.dirname(trash), exist_ok=True)
-        os.replace(path, trash)
+        replace_file(path, trash)
     project.store.log('you', 'notebook_delete', notebook=notebook_id)
 
 
@@ -179,7 +179,7 @@ def restore_notebook(project, notebook_id):
             raise SystemExit(f'notebook "{notebook_id}" not found in trash')
         if os.path.exists(path):
             raise SystemExit(f'notebook "{notebook_id}" already exists')
-        os.replace(trash, path)
+        replace_file(trash, path)
         nb = _read_nb(path)
     project.store.log('you', 'notebook_restore', notebook=notebook_id)
     return nb
@@ -303,11 +303,11 @@ def move_cell(project, notebook_id, cell_id, direction):
 def _save_output_json(project, rel_wav, rec):
     json_path = project.file(rel_wav[:-4] + '.json')
     os.makedirs(os.path.dirname(json_path), exist_ok=True)
-    tmp = json_path + '.tmp'
+    tmp = temp_path(json_path)
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(rec, f, indent=1, ensure_ascii=False)
         f.write('\n')
-    os.replace(tmp, json_path)
+    replace_file(tmp, json_path)
 
 
 def run_cell(project, notebook_id, cell_id, target_ids=None, log=print, by='notebook'):

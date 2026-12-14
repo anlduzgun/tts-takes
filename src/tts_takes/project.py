@@ -23,7 +23,7 @@ if sys.version_info >= (3, 11):
 else:  # pragma: no cover
     import tomli as tomllib
 
-from .platform_io import exclusive_lock
+from .platform_io import exclusive_lock, read_text, replace_file, temp_path
 from .specs import find
 
 _held = threading.local()  # project locks this thread holds
@@ -137,8 +137,7 @@ class Project:
 
     def load(self, name, default):
         try:
-            with open(self.file(name), encoding='utf-8') as f:
-                return json.load(f)
+            return json.loads(read_text(self.file(name)))
         except FileNotFoundError:
             return default
 
@@ -219,7 +218,8 @@ class Project:
 
     def save(self, name, data):
         os.makedirs(self.out, exist_ok=True)
-        tmp = self.file(name + '.tmp')
+        dst = self.file(name)
+        tmp = temp_path(dst)
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=1, ensure_ascii=False)
-        os.replace(tmp, self.file(name))
+        replace_file(tmp, dst)
