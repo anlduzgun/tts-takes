@@ -1,26 +1,28 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>tts-takes · The Jupyter Notebook for Voice</title>
-  <meta name="description" content="A local-first Audio Lab: run open-source and cloud TTS models side by side in notebook cells, compare takes on a shared time axis with level-matched A/B and timed listening notes, work with AI agents over MCP, and export the picks with a manifest.">
+  <title>tts-takes · An audio notebook for you and your AI agent</title>
+  <meta name="description" content="Work with your AI agent in one open-source audio notebook. Compare voices, leave timed notes and hear new takes alongside the originals.">
   <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#090a0e">
+  <meta name="theme-color" content="#faf9f6">
   <link rel="canonical" href="https://anlduzgun.github.io/tts-takes/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="tts-takes · The Jupyter Notebook for Voice">
-  <meta property="og:description" content="Run local and cloud TTS models side by side in notebook cells, compare takes by ear, collaborate with AI agents over MCP, and export the picks.">
+  <meta property="og:title" content="tts-takes · An audio notebook for you and your AI agent">
+  <meta property="og:description" content="A creative space you share with your AI agent. Try different voices, compare takes and refine each line together in one audio notebook.">
   <meta property="og:url" content="https://anlduzgun.github.io/tts-takes/">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <script>
-    // Apply the saved theme before first paint (no flash). Dark Studio is the default.
+    // Apply a saved theme before first paint.
     try {
-      if (localStorage.getItem('tts-takes-site-theme') === 'light') document.documentElement.dataset.theme = 'light';
-    } catch (e) { /* storage unavailable: keep the default */ }
+      if (localStorage.getItem('tts-takes-site-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+    } catch (e) { /* storage unavailable: use the light theme */ }
   </script>
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./tour.css">
   <script type="module" src="./app.js"></script>
+  <script type="module" src="./tour.js"></script>
 </head>
 <body>
   <!-- Icon sprite (lucide-style strokes, 24px grid) -->
@@ -33,6 +35,7 @@
     <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M7 4.6v14.8a1 1 0 0 0 1.52.85l12.1-7.4a1 1 0 0 0 0-1.7L8.52 3.75A1 1 0 0 0 7 4.6Z"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><rect fill="currentColor" stroke="none" x="6" y="4" width="4" height="16" rx="1"/><rect fill="currentColor" stroke="none" x="14" y="4" width="4" height="16" rx="1"/></symbol>
     <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11 3.5 12.6 8a2 2 0 0 0 1.2 1.2L18.5 11l-4.7 1.7a2 2 0 0 0-1.2 1.2L11 18.5 9.4 14a2 2 0 0 0-1.2-1.2L3.5 11l4.7-1.7A2 2 0 0 0 9.4 8Z"/><path d="M19 3v4M21 5h-4"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></symbol>
     <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="2.5"/><path d="M12 8V4.5M9.5 4.5h5M9 13.5v1.5M15 13.5v1.5M2 13v3M22 13v3"/></symbol>
     <symbol id="i-fork" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="5" r="2"/><circle cx="12" cy="19" r="2"/><path d="M6 7v1a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7M12 11v6"/></symbol>
     <symbol id="i-cells" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="6" rx="1.5"/><rect x="3.5" y="13" width="17" height="7.5" rx="1.5"/><path d="M7 6.5h6M7 16.75h3"/></symbol>
@@ -67,6 +70,9 @@
     <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M3 21v-5h5"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><rect x="5" y="3" width="15" height="18" rx="2.5"/><path d="M9 3v18M3 7h3M3 12h3M3 17h3M12 9h5"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.8 2.94 5.95 6.56.96-4.75 4.63 1.12 6.54L12 17.8l-5.87 3.08 1.12-6.54L2.5 9.71l6.56-.96z"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v16M5 13l7 7 7-7"/></symbol>
   </svg>
 
   <a class="skip-link" href="#main">Skip to content</a>
@@ -81,22 +87,22 @@
           </g>
         </svg>
         <span class="brand-name">tts-takes</span>
-        <span class="pill pill-version">v0.5</span>
+
       </a>
 
       <nav class="site-nav" id="site-nav" aria-label="Primary">
         <a href="#notebook">Notebook</a>
-        <a href="#features">Features</a>
         <a href="#model-hub">Model Hub</a>
-        <a href="#agents">Agents &amp; MCP</a>
+        <a href="#agents">Agents</a>
+        <a href="#files">Files</a>
         <a href="#install">Install</a>
       </nav>
 
       <div class="header-actions">
-        <a class="btn btn-secondary btn-sm" href="https://github.com/anlduzgun/tts-takes" rel="noopener">
+        <a class="btn btn-secondary btn-sm" aria-label="GitHub" href="https://github.com/anlduzgun/tts-takes" rel="noopener">
           <svg class="ic"><use href="#i-github"/></svg><span>GitHub</span>
         </a>
-        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch to Light Studio" title="Switch to Light Studio">
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch to Dark Studio" title="Switch to Dark Studio">
           <svg class="ic ic-theme-dark"><use href="#i-sun"/></svg>
           <svg class="ic ic-theme-light"><use href="#i-moon"/></svg>
         </button>
@@ -109,32 +115,69 @@
   </header>
 
   <main id="main">
-    <!-- ============================== HERO ============================== -->
-    <section class="hero" id="top" aria-labelledby="hero-title">
-      <div class="hero-grid" aria-hidden="true"></div>
-      <div class="wrap hero-copy">
-        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Local-first · Open source · MIT License</p>
-        <h1 id="hero-title">The Jupyter Notebook for&nbsp;Voice.</h1>
-        <p class="lede">
-          Run open-source and cloud TTS models side by side in notebook cells, compare takes with level-matched gapless A/B
-          and timed listening notes, bring in AI agents over MCP, and export the picks with a manifest.
-        </p>
-        <div class="hero-actions">
-          <a class="btn btn-primary" href="#install">Get Started <svg class="ic"><use href="#i-arrow"/></svg></a>
-          <a class="btn btn-secondary" href="https://github.com/anlduzgun/tts-takes" rel="noopener"><svg class="ic"><use href="#i-github"/></svg>View on GitHub</a>
-        </div>
-        <div class="cmd-pill">
-          <span class="cmd-prompt" aria-hidden="true">$</span>
-          <code id="hero-install">git clone https://github.com/anlduzgun/tts-takes &amp;&amp; cd tts-takes &amp;&amp; uv tool install --python 3.11 --editable .</code>
-          <button class="copy-btn" type="button" data-copy-target="#hero-install" aria-label="Copy install command">
-            <svg class="ic ic-copy"><use href="#i-copy"/></svg><svg class="ic ic-done"><use href="#i-check"/></svg><span class="copy-label">Copy</span>
+    <section class="intro" id="top" aria-labelledby="hero-title">
+      <canvas id="ribbons" aria-hidden="true"></canvas>
+      <div class="wrap intro-copy">
+        <h1 id="hero-title">Your <em>audio</em> notebook<span>.</span></h1>
+        <p>A creative space you share with <strong>your AI&nbsp;agent</strong>.</p>
+        <div class="intro-actions">
+          <a href="#install">Get started <svg class="ic"><use href="#i-down"/></svg></a>
+          <button id="listen" type="button">
+            <svg class="ic"><use href="#i-play"/></svg><span>Hear both takes</span>
           </button>
         </div>
       </div>
 
-      <!-- ===================== Interactive Studio preview ===================== -->
-      <div class="wrap wrap-wide studio-wrap">
-        <figure class="studio" id="notebook" aria-label="Interactive preview of the tts-takes Audio Lab: the Voice Exploration notebook">
+      <div class="book" id="notebook" role="region" aria-label="Interactive audio notebook demo">
+        <div class="book-bar">
+          <h2><svg class="ic"><use href="#i-book"/></svg>Voice Exploration</h2>
+          <span class="demo-label" title="This notebook uses pre-rendered synthetic samples.">Demo</span>
+          <a class="collaborators" href="#agents" aria-label="You and your agent · How to connect" title="See how to connect your agent">
+            <svg class="ic human" aria-hidden="true"><use href="#i-user"/></svg>
+            <svg class="ic agent" aria-hidden="true"><use href="#i-bot"/></svg>
+            <span>You + Agent</span>
+          </a>
+          <button id="add-example" type="button" title="Insert a sample narration cell"><svg class="ic"><use href="#i-plus"/></svg>Add cell</button>
+        </div>
+        <div class="sheet" id="sample">
+          <section class="example" aria-label="Cell 1, voice comparison">
+            <div class="line">
+              <span class="cell-no">[01]</span>
+              <p>Every star is a <em>sun</em>, and most of them burn far beyond our sight.</p>
+              <button class="execute" type="button" title="Replay the example run with pre-rendered takes">
+                <svg class="ic"><use href="#i-play"/></svg>Run
+              </button>
+            </div>
+            <div id="takes"></div>
+          </section>
+          <div id="follow-up"></div>
+        </div>
+        <div class="tour-controls" role="group" aria-label="Notebook tour">
+          <button type="button" data-scene="run" aria-pressed="true" title="Run a cell">
+            <svg class="ic"><use href="#i-wave"/></svg>Generate</button>
+          <button type="button" data-scene="note" aria-pressed="false" title="Leave a timed note">
+            <svg class="ic"><use href="#i-note"/></svg>Notes</button>
+          <button type="button" data-scene="edit" aria-pressed="false" title="Hear an agent's proposed edit">
+            <svg class="ic"><use href="#i-bot"/></svg>Agent edit</button>
+          <button type="button" data-scene="more" aria-pressed="false" title="Insert a second cell">
+            <svg class="ic"><use href="#i-cells"/></svg>Cells</button>
+          <button type="button" data-scene="blind" aria-pressed="false" title="Compare without seeing the models">
+            <svg class="ic"><use href="#i-shuffle"/></svg>Blind A/B</button>
+          <button type="button" id="tour-toggle" aria-label="Pause tour" title="Pause tour"><svg class="ic"><use href="#i-pause"/></svg></button>
+        </div>
+        <span role="status" class="sr-only" id="demo-status"></span>
+        <noscript><a href="./audio/original.wav">Listen to Chatterbox</a> · <a href="./audio/heart.wav">Listen to Kokoro</a></noscript>
+      </div>
+    </section>
+
+    <section class="wrap resources" id="features" aria-label="Explore the studio">
+      <details id="sandbox" class="drawer">
+        <summary>
+          <svg class="ic"><use href="#i-layers"/></svg><strong>Studio sandbox</strong>
+          <span>Loop a phrase, add notes, try a fix</span><svg class="ic"><use href="#i-plus"/></svg>
+        </summary>
+        <p class="sandbox-hint">Silent simulation · Drag on a waveform and press N to write a note.</p>
+        <figure class="studio" id="studio" aria-label="Interactive preview of the tts-takes Audio Lab: the Voice Exploration notebook">
           <div class="studio-bar">
             <div class="studio-dots" aria-hidden="true"><span></span><span></span><span></span></div>
             <div class="studio-brand">
@@ -149,7 +192,7 @@
             </div>
             <div class="studio-status">
               <span class="engine-pill" title="Two local engines loaded"><span class="dot dot-local" aria-hidden="true"></span>2 local</span>
-              <kbd class="kbd">⌘K</kbd>
+              <kbd class="kbd" data-shortcut="K">Ctrl+K</kbd>
             </div>
           </div>
 
@@ -214,7 +257,7 @@
                     </div>
                     <div class="narration-meta mono">
                       <span>14 words · ~4.2s <span class="faint">/ max 5.0s</span></span>
-                      <span class="faint hide-sm"><kbd class="kbd">⌘E</kbd> wrap [[emphasis]]</span>
+                      <span class="faint hide-sm"><kbd class="kbd" data-shortcut="E">Ctrl+E</kbd> wrap [[emphasis]]</span>
                     </div>
 
                     <div class="targets" role="list" aria-label="Voice targets">
@@ -314,78 +357,18 @@
             </div>
           </div>
         </figure>
-        <p class="studio-caption">
-          <span class="caption-dot" aria-hidden="true"></span>
-          Interactive preview. Play the timed note, drag across a waveform to loop a phrase, try <b>Compare A/B</b>,
-          <b>Try fix</b> and the blind arena. Visuals only: no audio plays on this page.
-        </p>
-      </div>
-    </section>
+      </details>
 
-    <!-- ============================== FEATURES ============================== -->
-    <section class="section" id="features" aria-labelledby="features-title">
-      <div class="wrap">
-        <header class="section-head">
-          <p class="kicker mono">Features</p>
-          <h2 id="features-title">Made for choosing by ear.</h2>
-          <p class="section-lede">Speech models are uneven: the same line comes out natural in one take and rushed in the next. tts-takes does what a voice director does: record a few takes, listen closely, keep the best.</p>
-        </header>
-
-        <div class="bento">
-          <article class="feature">
-            <div class="feature-top"><span class="feature-icon"><svg class="ic"><use href="#i-cells"/></svg></span><span class="feature-num mono">01</span></div>
-            <h3>Jupyter-style Audio Notebooks</h3>
-            <p>Mix <code>Markdown</code> briefs, multi-model <code>Synthesis</code> cells (<kbd class="kbd">⇧↵</kbd>) and shuffled <code>Blind A/B Arena</code> cells in plain <code>.lab.json</code> files. Fork any take, follow its lineage tree and diff chips, then <b>Promote to Script</b> in one click.</p>
-            <div class="chips"><span class="chip">notebooks/*.lab.json</span><span class="chip">Tweak &amp; Fork</span><span class="chip">Promote to Script</span></div>
-          </article>
-          <article class="feature">
-            <div class="feature-top"><span class="feature-icon"><svg class="ic"><use href="#i-wave"/></svg></span><span class="feature-num mono">02</span></div>
-            <h3>Instrument-grade listening</h3>
-            <p>High-DPI <code>&lt;canvas&gt;</code> waveforms on a shared time axis. BS.1770 loudness matching, so the louder take doesn’t win for being louder, an 8&nbsp;ms gapless A/B crossfade, and pitch-preserving <span class="mono">0.75×–1.5×</span> speed via WSOLA in a Web Worker.</p>
-            <div class="chips"><span class="chip">ITU-R BS.1770</span><span class="chip">8 ms crossfade</span><span class="chip">WSOLA</span></div>
-          </article>
-          <article class="feature">
-            <div class="feature-top"><span class="feature-icon"><svg class="ic"><use href="#i-note"/></svg></span><span class="feature-num mono">03</span></div>
-            <h3>Timed listening notes <kbd class="kbd">N</kbd></h3>
-            <p>Drag across any waveform to loop a phrase, press <kbd class="kbd">N</kbd> and write what you hear. Notes keep exact <code>start_s–end_s</code> timestamps, travel with the take when it’s promoted to the script, and connected agents can read them.</p>
-            <div class="chips"><span class="chip">drag to loop</span><span class="chip">start_s–end_s</span><span class="chip">listening_notes</span></div>
-          </article>
-          <article class="feature">
-            <div class="feature-top"><span class="feature-icon"><svg class="ic"><use href="#i-package"/></svg></span><span class="feature-num mono">04</span></div>
-            <h3>No bundled weights · one-click Model Hub</h3>
-            <p>tts-takes ships with no model weights. Local engines download into one central <code>~/.tts-takes/models/</code> folder only after you confirm size, license and destination. Cancel at any point without partial files, see real disk use, uninstall cleanly.</p>
-            <div class="chips"><span class="chip">~/.tts-takes/models/</span><span class="chip">SHA-256 checked</span><span class="chip">Cancel</span></div>
-          </article>
-          <article class="feature">
-            <div class="feature-top"><span class="feature-icon"><svg class="ic"><use href="#i-bot"/></svg></span><span class="feature-num mono">05</span></div>
-            <h3>Human + agent collaboration</h3>
-            <p>Connect Claude Code, Codex CLI, Antigravity, Cursor or Gemini CLI once with <code>tts-takes mcp</code>. Agents read your notes, cut WAV slices with <code>slice_audio</code>, propose forks and critiques, live in your open tab. <b>The agent proposes, you decide.</b></p>
-            <div class="chips"><span class="chip">global MCP server</span><span class="chip">slice_audio</span><span class="chip">add_critique</span></div>
-          </article>
-          <article class="feature">
-            <div class="feature-top"><span class="feature-icon"><svg class="ic"><use href="#i-folder"/></svg></span><span class="feature-num mono">06</span></div>
-            <h3>Plain files you own</h3>
-            <p>No lock-in. Every project is readable <code>.wav</code>, <code>.json</code>, <code>lines/*.md</code>, <code>notebooks/*.lab.json</code> and an append-only <code>log.jsonl</code>, plus an export <code>manifest.json</code> with durations and loudness gain. Optional Obsidian <code>vault_note</code> summaries.</p>
-            <div class="chips"><span class="chip">manifest.json</span><span class="chip">log.jsonl</span><span class="chip">vault_note</span></div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- ============================== MODEL HUB ============================== -->
-    <section class="section section-alt" id="model-hub" aria-labelledby="hub-title">
-      <div class="wrap">
-        <header class="section-head">
-          <p class="kicker mono">Model Hub</p>
-          <h2 id="hub-title">Local and cloud engines, compared honestly.</h2>
-          <p class="section-lede">Every engine below runs in the same notebook cell, on the same time axis, at the same loudness. Local engines stay on your machine; cloud providers stay off until you add a key and opt in.</p>
-        </header>
-
+      <details id="model-hub" class="drawer">
+        <summary>
+          <svg class="ic"><use href="#i-package"/></svg><strong>Model Hub</strong>
+          <span>Four local engines and one optional cloud provider</span><svg class="ic"><use href="#i-plus"/></svg>
+        </summary>
         <div class="hub-toolbar">
           <div class="seg" role="tablist" aria-label="Filter engines" data-hub-tabs>
             <button type="button" role="tab" id="hub-tab-all" aria-selected="true" aria-controls="hub-panel" data-filter="all">All</button>
-            <button type="button" role="tab" id="hub-tab-local" aria-selected="false" aria-controls="hub-panel" data-filter="local" tabindex="-1">Local · Open</button>
-            <button type="button" role="tab" id="hub-tab-cloud" aria-selected="false" aria-controls="hub-panel" data-filter="cloud" tabindex="-1">Cloud · Opt-in</button>
+            <button type="button" role="tab" id="hub-tab-local" aria-selected="false" aria-controls="hub-panel" data-filter="local" tabindex="-1">Local</button>
+            <button type="button" role="tab" id="hub-tab-cloud" aria-selected="false" aria-controls="hub-panel" data-filter="cloud" tabindex="-1">Cloud</button>
             <button type="button" role="tab" id="hub-tab-cloning" aria-selected="false" aria-controls="hub-panel" data-filter="cloning" tabindex="-1">Cloning</button>
             <button type="button" role="tab" id="hub-tab-style" aria-selected="false" aria-controls="hub-panel" data-filter="style" tabindex="-1">Style prompt</button>
           </div>
@@ -415,7 +398,7 @@
                 <td data-label="Disk" class="mono">~353 MB</td>
                 <td data-label="Voices · languages">54 voices · 9 languages</td>
                 <td data-label="Good at">Fast, voice blends, phoneme timings for exact emphasis</td>
-                <td data-label="Runs on">CPU · Apple Silicon, sub-second</td>
+                <td data-label="Runs on">CPU · macOS &amp; Linux</td>
                 <td data-label="License" class="mono">Apache-2.0</td>
               </tr>
               <tr data-tags="local cloning">
@@ -425,17 +408,17 @@
                 <td data-label="Disk" class="mono">~3.0 GB</td>
                 <td data-label="Voices · languages">Zero-shot voice clone from a ~10&nbsp;s clip · English</td>
                 <td data-label="Good at">Natural rhythm, seeds, Perth watermark always on</td>
-                <td data-label="Runs on">MPS · CUDA · 8&nbsp;GB RAM</td>
+                <td data-label="Runs on">CPU, CUDA or MPS · 8&nbsp;GB RAM</td>
                 <td data-label="License" class="mono">MIT</td>
               </tr>
               <tr data-tags="local">
                 <th scope="row"><span class="eng-name">Piper TTS <span class="faint">(ONNX)</span></span><code class="eng-id">piper</code></th>
                 <td data-label="Type"><span class="badge badge-local">Local</span></td>
                 <td data-label="Params" class="mono">15M–60M</td>
-                <td data-label="Disk" class="mono">~126 MB <span class="faint cell-sub">TR + EN starter</span></td>
-                <td data-label="Voices · languages">Native Turkish + English voices</td>
+                <td data-label="Disk" class="mono">~126 MB <span class="faint cell-sub">Starter voices</span></td>
+                <td data-label="Voices · languages">English and Turkish starter voices</td>
                 <td data-label="Good at">Tiny, deterministic, instant</td>
-                <td data-label="Runs on">Any CPU, instant</td>
+                <td data-label="Runs on">CPU · macOS &amp; Linux</td>
                 <td data-label="License" class="mono">GPL-3.0 <span class="faint cell-sub">1.3+ · voices MIT/CC</span></td>
               </tr>
               <tr data-tags="local style">
@@ -443,9 +426,9 @@
                 <td data-label="Type"><span class="badge badge-local">Local</span></td>
                 <td data-label="Params" class="mono">0.6B / 1.7B</td>
                 <td data-label="Disk" class="mono">~1.3 GB <span class="faint cell-sub">4-bit MLX</span></td>
-                <td data-label="Voices · languages">9 speakers · 10 languages + TR β</td>
+                <td data-label="Voices · languages">9 speakers · 10 languages</td>
                 <td data-label="Good at">Style prompts and VoiceDesign</td>
-                <td data-label="Runs on">Apple Silicon only · 8&nbsp;GB RAM</td>
+                <td data-label="Runs on">macOS · Apple Silicon only · 8&nbsp;GB RAM</td>
                 <td data-label="License" class="mono">Apache-2.0</td>
               </tr>
               <tr data-tags="cloud style">
@@ -453,9 +436,9 @@
                 <td data-label="Type"><span class="badge badge-cloud">Cloud · opt-in</span></td>
                 <td data-label="Params" class="mono">Cloud API</td>
                 <td data-label="Disk" class="mono">0 MB</td>
-                <td data-label="Voices · languages">30 voices · multilingual incl. Turkish</td>
+                <td data-label="Voices · languages">30 voices · multilingual</td>
                 <td data-label="Good at">Natural-language style prompts, multi-speaker</td>
-                <td data-label="Runs on">Google API · ~1–3&nbsp;s · key in macOS Keychain, explicit consent</td>
+                <td data-label="Runs on">Google API · macOS &amp; Linux</td>
                 <td data-label="License" class="mono">Gemini API terms</td>
               </tr>
             </tbody>
@@ -463,69 +446,28 @@
           <p class="hub-empty" data-hub-empty hidden>No engine matches this filter.</p>
         </div>
 
-        <div class="callout">
-          <div class="callout-item">
-            <svg class="ic"><use href="#i-layers"/></svg>
-            <div><h3>Isolated environments</h3><p>Each engine gets its own <code>uv</code> environment in <code>~/.tts-takes/engines/&lt;name&gt;/</code>, so engines that need different numpy versions never clash.</p></div>
-          </div>
-          <div class="callout-item">
-            <svg class="ic"><use href="#i-hd"/></svg>
-            <div><h3>One model store</h3><p>All weights live in <code>~/.tts-takes/models/</code>. Move it in <b>Settings → Model Storage</b> or with <code>TTS_TAKES_MODELS_DIR</code>.</p></div>
-          </div>
-          <div class="callout-item">
-            <svg class="ic"><use href="#i-refresh"/></svg>
-            <div><h3>Earlier downloads reused</h3><p>Kokoro files in <code>~/.cache/tts-takes/kokoro</code> and Chatterbox in the Hugging Face cache are found and never downloaded again.</p></div>
-          </div>
-          <div class="callout-item">
-            <svg class="ic"><use href="#i-clock"/></svg>
-            <div><h3>Idle auto-unload</h3><p>One process per engine keeps its model loaded for the page, agents and the terminal, and frees the memory after 3 minutes without use.</p></div>
-          </div>
-        </div>
-        <p class="footnote">Planned connectors, shown as <em>Planned</em> in Model Hub: ElevenLabs, OpenAI Speech and Google Cloud TTS. Specs are from the engine catalog in <a href="https://github.com/anlduzgun/tts-takes/tree/main/src/tts_takes/catalog" rel="noopener"><code>src/tts_takes/catalog/</code></a>; check each model’s license before shipping.</p>
-      </div>
-    </section>
+      </details>
 
-    <!-- ============================== AGENTS & MCP ============================== -->
-    <section class="section" id="agents" aria-labelledby="agents-title">
-      <div class="wrap">
-        <header class="section-head">
-          <p class="kicker mono">Agents &amp; MCP</p>
-          <h2 id="agents-title">The agent proposes. You decide.</h2>
-          <p class="section-lede">Agents can’t hear. They work from your timed notes, the takes’ measurements and short audio slices, and say so. They fork candidates and leave critiques; they never overwrite or pick a take unless you ask.</p>
-        </header>
-
+      <details id="agents" class="drawer">
+        <summary>
+          <svg class="ic"><use href="#i-bot"/></svg><strong>Agents &amp; MCP</strong>
+          <span>Work with your agent in the same notebook</span><svg class="ic"><use href="#i-plus"/></svg>
+        </summary>
         <div class="agents-grid">
           <ol class="loop">
             <li class="loop-step">
               <span class="loop-num mono">1</span>
-              <div>
-                <h3>You leave a timed note</h3>
-                <p>Drag across a waveform to loop the phrase and press <kbd class="kbd">N</kbd>: <em>“Slight rush on ‘sun’, add a breath before it.”</em></p>
-              </div>
+              <div><h3>Mark a moment</h3><p>“Give ‘sun’ a little more space.”</p></div>
             </li>
             <li class="loop-step">
               <span class="loop-num mono">2</span>
-              <div>
-                <h3>The agent reads it over MCP</h3>
-                <p><code>listening_notes</code> and <code>read_notebook</code> return your notes with timestamps, audio paths, settings and measurements.</p>
-              </div>
+              <div><h3>Your agent adds a take</h3><p>On request, your agent reads your note and timing over MCP, then adds a variation to the same cell.</p></div>
             </li>
             <li class="loop-step">
               <span class="loop-num mono">3</span>
-              <div>
-                <h3>It slices, forks and critiques</h3>
-                <p><code>slice_audio</code> cuts the moment into a short WAV for an audio-capable model; <code>fork_notebook_output</code> proposes a candidate; <code>add_critique</code> posts a structured suggestion.</p>
-              </div>
-            </li>
-            <li class="loop-step">
-              <span class="loop-num mono">4</span>
-              <div>
-                <h3>The Studio updates live</h3>
-                <p>The open page reloads without stopping playback. Compare A/B with the parent, then click <b>Try fix</b> or dismiss with <b>×</b>.</p>
-              </div>
+              <div><h3>Pick by ear</h3><p>Switch between takes with <kbd class="kbd">B</kbd>. You choose which one goes into the script.</p></div>
             </li>
           </ol>
-
           <div class="connect card">
             <div class="connect-head">
               <svg class="ic accent"><use href="#i-bot"/></svg>
@@ -577,32 +519,15 @@ args = ["mcp"]</code></pre>
             </div>
             <p class="panel-note">Apps started outside a terminal may not see your <code>PATH</code>: <b>Settings → Agents &amp; MCP</b> in the Studio shows the same snippets with this machine’s full path.</p>
 
-            <div class="tools">
-              <p class="tt-label">Tools the agent gets</p>
-              <ul class="tool-list">
-                <li><code title="See every project on your list and pass its id as project">list_projects</code></li>
-                <li><code title="Read a notebook: cells, targets, outputs, notes and critiques">read_notebook</code></li>
-                <li><code title="Read your whole-take and timed notes with timestamps and audio paths">listening_notes</code></li>
-                <li><code title="Propose a candidate next to a notebook output, with a one-line rationale">fork_notebook_output</code></li>
-                <li><code title="Cut the moment a note is about into a short WAV for an audio-capable model">slice_audio</code></li>
-                <li><code title="Leave a structured critique you can apply or dismiss with one click">add_critique</code></li>
-                <li><code title="Leave a timed note on a take or output, signed with the agent's name">add_region_note</code></li>
-              </ul>
-            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </details>
 
-    <!-- ============================== FILES ============================== -->
-    <section class="section section-alt" id="files" aria-labelledby="files-title">
-      <div class="wrap">
-        <header class="section-head">
-          <p class="kicker mono">Plain files</p>
-          <h2 id="files-title">Everything is a file on your disk.</h2>
-          <p class="section-lede">A project is a folder you can read, diff and keep in git. Open any file below to see what tts-takes writes.</p>
-        </header>
-
+      <details id="files" class="drawer">
+        <summary>
+          <svg class="ic"><use href="#i-folder"/></svg><strong>Project files</strong>
+          <span>Explore the recordings, notes and export manifest</span><svg class="ic"><use href="#i-plus"/></svg>
+        </summary>
         <div class="files-grid">
           <div class="explorer card">
             <div class="explorer-tree" role="group" aria-label="Project files" data-tree>
@@ -653,39 +578,22 @@ seeds = [7]</code></pre>
             </div>
           </div>
 
-          <ul class="guarantees">
-            <li>
-              <span class="g-icon"><svg class="ic"><use href="#i-shield"/></svg></span>
-              <div><h3>No telemetry, nothing uploaded</h3><p>The Studio runs on <code>localhost</code> and only answers local addresses. Local engines never send text or audio anywhere.</p></div>
-            </li>
-            <li>
-              <span class="g-icon"><svg class="ic"><use href="#i-box-off"/></svg></span>
-              <div><h3>No bundled weights or voices</h3><p>The repository ships no model files and no recordings of anyone. Each download is listed with its size, source and license and waits for your yes.</p></div>
-            </li>
-            <li>
-              <span class="g-icon"><svg class="ic"><use href="#i-lock"/></svg></span>
-              <div><h3>Cloud keys stay out of projects</h3><p>API keys live in the macOS Keychain or an environment variable, never in a project folder. Agents never use a cloud engine without your consent.</p></div>
-            </li>
-          </ul>
         </div>
-      </div>
+      </details>
     </section>
 
-    <!-- ============================== INSTALL ============================== -->
-    <section class="section" id="install" aria-labelledby="install-title">
+    <section class="section section-alt" id="install" aria-labelledby="install-title">
       <div class="wrap">
         <header class="section-head">
-          <p class="kicker mono">Quick start</p>
-          <h2 id="install-title">Running in three steps.</h2>
-          <p class="section-lede">Needs <a href="https://docs.astral.sh/uv/" rel="noopener">uv</a> (<code>brew install uv</code>), which installs Python by itself, and <a href="https://nodejs.org/" rel="noopener">Node.js</a> 20+ to build the Studio UI once. Tested on macOS (Apple Silicon); Linux should work.</p>
+          <h2 id="install-title">Start your first notebook.</h2>
+          <p class="section-lede">Requires <a href="https://docs.astral.sh/uv/">uv</a> and <a href="https://nodejs.org/">Node.js 20+</a>. Tested on macOS and Linux. Windows support is in development.</p>
         </header>
-
         <ol class="steps">
           <li class="step card">
             <div class="step-head"><span class="step-num mono">1</span><h3>Install tts-takes</h3>
               <button class="copy-btn" type="button" data-copy-target="#step-1" aria-label="Copy install commands"><svg class="ic ic-copy"><use href="#i-copy"/></svg><svg class="ic ic-done"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
             </div>
-            <p>Clone, install the <code>tts-takes</code> command (about 100&nbsp;MB) and build the Audio Lab UI once.</p>
+            <p>Build the app once.</p>
             <div class="codeblock">
               <pre><code id="step-1">git clone https://github.com/anlduzgun/tts-takes
 cd tts-takes
@@ -697,7 +605,7 @@ uv tool install --python 3.11 --editable .
             <div class="step-head"><span class="step-num mono">2</span><h3>Start the Audio Lab</h3>
               <button class="copy-btn" type="button" data-copy-target="#step-2" aria-label="Copy start command"><svg class="ic ic-copy"><use href="#i-copy"/></svg><svg class="ic ic-done"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
             </div>
-            <p>One local studio serves every project, at <span class="mono">http://localhost:8765</span>.</p>
+            <p>Open your local workspace.</p>
             <div class="codeblock">
               <pre><code id="step-2">tts-takes listen</code></pre>
             </div>
@@ -706,25 +614,13 @@ uv tool install --python 3.11 --editable .
             <div class="step-head"><span class="step-num mono">3</span><h3>Add an engine</h3>
               <button class="copy-btn" type="button" data-copy-target="#step-3" aria-label="Copy engine command"><svg class="ic ic-copy"><use href="#i-copy"/></svg><svg class="ic ic-done"><use href="#i-check"/></svg><span class="copy-label">Copy</span></button>
             </div>
-            <p><b>Model Hub → Download &amp; Install</b> in one click, or from the terminal:</p>
+            <p>Use Model Hub or install Piper.</p>
             <div class="codeblock">
               <pre><code id="step-3">tts-takes engine add piper</code></pre>
             </div>
           </li>
         </ol>
 
-        <div class="shortcuts" aria-label="Keyboard shortcuts">
-          <span class="tt-label"><svg class="ic ic-xs"><use href="#i-terminal"/></svg>Shortcuts</span>
-          <ul class="shortcut-list">
-            <li><kbd class="kbd">Space</kbd>Play / pause</li>
-            <li><kbd class="kbd">B</kbd>Gapless A/B</li>
-            <li><kbd class="kbd">N</kbd>Timed note</li>
-            <li><kbd class="kbd">J</kbd><kbd class="kbd">K</kbd>Next / previous take</li>
-            <li><kbd class="kbd">⇧↵</kbd>Run cell</li>
-            <li><kbd class="kbd">⌘K</kbd>Command palette</li>
-            <li><kbd class="kbd">?</kbd>All shortcuts</li>
-          </ul>
-        </div>
       </div>
     </section>
   </main>

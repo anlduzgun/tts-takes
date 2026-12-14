@@ -1,4 +1,4 @@
-/* tts-takes showcase. Design tokens mirror the Studio (web/src/index.css): Dark Studio by default, Light Studio on toggle. */
+/* tts-takes showcase. Design tokens mirror the Studio (web/src/index.css): Light and dark themes. */
 
 :root,
 [data-theme="dark"] {
@@ -592,116 +592,6 @@ strong {
 
 .nav-toggle[aria-expanded="true"] .ic-close {
   display: block;
-}
-
-/* ---------- Hero ---------- */
-.hero {
-  position: relative;
-  padding: 64px 0 40px;
-  isolation: isolate;
-}
-
-.hero-grid {
-  position: absolute;
-  inset: 0 0 auto;
-  height: 640px;
-  z-index: -1;
-  background-image: linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
-  background-size: 48px 48px;
-  background-position: center -1px;
-  -webkit-mask-image: radial-gradient(ellipse 70% 80% at 50% 0%, #000 30%, transparent 75%);
-  mask-image: radial-gradient(ellipse 70% 80% at 50% 0%, #000 30%, transparent 75%);
-}
-
-.hero-copy {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-
-.eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--fg-muted);
-  font-size: 12.5px;
-  font-weight: 500;
-}
-
-.eyebrow-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--local);
-  box-shadow: 0 0 0 3px var(--local-soft);
-}
-
-.hero h1 {
-  margin-top: 22px;
-  font-size: clamp(2.35rem, 5.6vw, 4.25rem);
-  line-height: 1.04;
-  font-weight: 680;
-  letter-spacing: -0.038em;
-  max-width: 18ch;
-  text-wrap: balance;
-}
-
-.lede {
-  margin-top: 18px;
-  max-width: 660px;
-  color: var(--fg-muted);
-  font-size: clamp(15px, 1.5vw, 17px);
-  line-height: 1.62;
-  text-wrap: pretty;
-}
-
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 28px;
-}
-
-.cmd-pill {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  max-width: min(100%, 980px);
-  margin-top: 18px;
-  padding: 5px 5px 5px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--bg-input);
-}
-
-.cmd-prompt {
-  color: var(--fg-faint);
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-}
-
-.cmd-pill code {
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-  background: none;
-  border: 0;
-  padding: 0;
-  font-size: 12.5px;
-  color: var(--fg-muted);
-  text-align: left;
-}
-
-.cmd-pill code::-webkit-scrollbar {
-  display: none;
 }
 
 /* ---------- Studio window (the interactive preview) ---------- */
@@ -2072,73 +1962,6 @@ strong {
   white-space: nowrap;
 }
 
-/* Features bento: hairline grid */
-.bento {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--border);
-  overflow: clip;
-}
-
-.feature {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 26px 24px 24px;
-  background: var(--bg-elevated);
-  transition: background-color 0.2s var(--ease);
-}
-
-.feature:hover {
-  background: color-mix(in srgb, var(--bg-subtle) 55%, var(--bg-elevated));
-}
-
-.feature-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 4px;
-}
-
-.feature-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  border: 1px solid var(--border);
-  background: var(--bg-subtle);
-  color: var(--accent-ink);
-}
-
-.feature-num {
-  font-size: 11px;
-  color: var(--fg-faint);
-}
-
-.feature h3 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 16px;
-  font-weight: 620;
-  letter-spacing: -0.01em;
-}
-
-.feature p {
-  color: var(--fg-muted);
-  font-size: 14px;
-  line-height: 1.62;
-}
-
-.feature .chips {
-  margin-top: auto;
-  padding-top: 6px;
-}
-
 /* Model Hub */
 .hub-toolbar {
   display: flex;
@@ -2208,13 +2031,13 @@ strong {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .hub-table thead th {
   position: sticky;
   top: 0;
-  padding: 10px 14px;
+  padding: 10px 10px;
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border);
   text-align: left;
@@ -2228,7 +2051,7 @@ strong {
 
 .hub-table tbody th,
 .hub-table td {
-  padding: 14px;
+  padding: 12px 10px;
   border-top: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
@@ -2244,7 +2067,7 @@ strong {
 
 .hub-table tbody th {
   font-weight: 400;
-  min-width: 170px;
+  min-width: 145px;
 }
 
 .hub-table tbody tr {

@@ -4,6 +4,10 @@
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+if (/^Mac/.test(navigator.platform)) {
+  for (const key of $$('[data-shortcut]')) key.textContent = '⌘' + key.dataset.shortcut;
+}
+
 const THEME_KEY = 'tts-takes-site-theme';
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -29,7 +33,7 @@ function initTheme() {
     const next = theme === 'dark' ? 'Light' : 'Dark';
     btn.setAttribute('aria-label', `Switch to ${next} Studio`);
     btn.title = `Switch to ${next} Studio`;
-    if (meta) meta.content = theme === 'dark' ? '#090a0e' : '#f4f6fb';
+    if (meta) meta.content = theme === 'dark' ? '#101017' : '#faf9f6';
     document.dispatchEvent(new CustomEvent('site:theme'));
   };
   apply(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
@@ -66,6 +70,18 @@ function initNav() {
   window.matchMedia('(min-width: 921px)').addEventListener('change', (e) => {
     if (e.matches) setOpen(false);
   });
+
+  // A shared deep link must also reveal its collapsed content.
+  const reveal = hash => {
+    const section = document.getElementById(hash.slice(1));
+    if (section?.matches('details.drawer')) section.open = true;
+  };
+  reveal(location.hash);
+  document.addEventListener('click', e => {
+    const link = e.target.closest('a[href^="#"]');
+    if (link) reveal(link.hash);
+  });
+  window.addEventListener('hashchange', () => reveal(location.hash));
 
   // Mark the section in view.
   const links = $$('a', nav);
@@ -1478,6 +1494,7 @@ function initStudio() {
   let visible = false;
   new IntersectionObserver(([en]) => {
     visible = en.isIntersecting;
+    if (!visible && player.playing) pause();
   }).observe(studio);
   const inStudio = (node) => node instanceof Element && !!node.closest('[data-studio]');
   document.addEventListener('pointerdown', (e) => (engaged = inStudio(e.target)), true);
@@ -1595,4 +1612,6 @@ initCopyButtons();
 initConnectTabs();
 initHub();
 initExplorer();
-initStudio();
+const sandbox = $('#sandbox');
+if (sandbox.open) initStudio();
+else sandbox.addEventListener('toggle', () => { if (sandbox.open) initStudio(); }, { once: true });
