@@ -7,7 +7,8 @@ name = "tts-takes"
 version = "0.5.0"
 description = "Audio Lab & multi-take narration studio: compare local open-source and cloud TTS models in an interactive notebook, pick by ear, export with a manifest."
 readme = "README.md"
-license = { text = "MIT" }
+authors = [{ name = "Anıl Düzgün" }]
+license = { text = "AGPL-3.0-or-later" }
 requires-python = ">=3.10,<3.14"
 dependencies = [
   "tts-takes-engine",
@@ -20,7 +21,7 @@ dependencies = [
   "tomli; python_version < '3.11'",
 ]
 classifiers = [
-  "License :: OSI Approved :: MIT License",
+  "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
   "Programming Language :: Python :: 3",
   "Topic :: Multimedia :: Sound/Audio :: Speech",
 ]

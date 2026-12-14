@@ -4,7 +4,7 @@
 
 Compare local open-source and opt-in cloud TTS models side by side in Jupyter-style cells, leave timed listening notes on exact timestamps, let AI agents propose forks and critiques over MCP, pick the best take by ear, and export a leveled `manifest.json` ready for your video editor, game, or pipeline.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![Python 3.10–3.13](https://img.shields.io/badge/Python-3.10%E2%80%933.13-3776AB.svg)](pyproject.toml)
 [![Platforms: macOS & Linux](https://img.shields.io/badge/Platforms-macOS%20%26%20Linux-059669.svg)](#status)
 [![Interactive Demo](https://img.shields.io/badge/Site-Interactive%20Tour-6366f1.svg)](https://anlduzgun.github.io/tts-takes/)
@@ -260,7 +260,12 @@ Every engine is a self-contained two-file folder (`engine.toml` + `adapter.py`),
 - **Chatterbox watermark:** Chatterbox embeds Resemble AI's inaudible Perth watermark on every take. `tts-takes` preserves it (including after `deepen`) and offers no option to disable it. Use `tts-takes watermark FILE…` (in the Chatterbox environment) to inspect files.
 - **Disclosure:** Disclose synthetic narration wherever your audience or platform expects it.
 
-`tts-takes` itself is **MIT-licensed** ([LICENSE](LICENSE)) and bundles no models or engines. Third-party engines and weights you choose to install carry their own licenses:
+`tts-takes` itself (`Copyright © 2026 Anıl Düzgün`) is licensed under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — see [LICENSE](LICENSE) and [NOTICE](NOTICE):
+
+- **Using the software:** Commercial use is allowed. If you modify, distribute, or host `tts-takes` as a network/SaaS service, you must preserve attribution/copyright notices and release your source code under AGPLv3.
+- **Audio you generate:** The AGPLv3 license applies only to the `tts-takes` software—not to the `.wav` files you synthesize with it. Generated audio can be used commercially according to the license and terms of the TTS engine, voice weights, or cloud provider you choose.
+
+`tts-takes` bundles no models or engines. Third-party engines and weights you choose to install carry their own licenses:
 
 | Component | What it is | License | Source |
 |---|---|---|---|

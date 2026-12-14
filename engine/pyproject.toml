@@ -6,7 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "tts-takes-engine"
 version = "0.1.0"
 description = "The part of tts-takes that runs inside a speech engine's own environment: the adapter base class and the engine process."
-license = { text = "MIT" }
+authors = [{ name = "Anıl Düzgün" }]
+license = { text = "AGPL-3.0-or-later" }
 requires-python = ">=3.10,<3.14"
 dependencies = ["numpy", "soundfile"]
 

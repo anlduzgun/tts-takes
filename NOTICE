@@ -1,0 +1,19 @@
+tts-takes
+Copyright (c) 2026 Anıl Düzgün (https://github.com/anlduzgun/tts-takes)
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version. See the LICENSE file for the full text.
+
+Summary of requirements:
+- Commercial use is permitted.
+- Any distributed derivative work or modified version offered over a network
+  (including hosted / SaaS deployments) must retain this copyright notice and
+  attribution, and make its corresponding source code available under AGPLv3.
+
+Generated audio outputs:
+- This license covers the tts-takes software itself, not the audio recordings
+  synthesized using it. Audio files you generate in tts-takes remain yours to
+  use (including commercially), subject to the license and terms of the TTS
+  engine, voice weights, or cloud provider you choose.
