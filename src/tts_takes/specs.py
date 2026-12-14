@@ -14,6 +14,7 @@ the engine process puts first on its import path). See catalog/kokoro/engine.tom
 
 import json
 import os
+import platform
 import sys
 from importlib import resources
 
@@ -53,6 +54,48 @@ def custom_models_root():
 
 def _catalog():
     return resources.files('tts_takes').joinpath('catalog')
+
+
+def is_apple_silicon():
+    """Whether this host is an Apple Silicon Mac (where MLX runs natively)."""
+    return sys.platform == 'darwin' and platform.machine().lower() in ('arm64', 'aarch64')
+
+
+def platform_keys():
+    """Matching `[platforms.<key>]` override sections in an engine.toml, in merge order."""
+    keys = []
+    if sys.platform.startswith('linux'):
+        keys.append('linux')
+    elif sys.platform == 'darwin':
+        keys.append('darwin')
+        if is_apple_silicon():
+            keys.append('apple_silicon')
+    elif sys.platform == 'win32':
+        keys.append('windows')
+    return tuple(keys)
+
+
+def _deep_merge(base, override):
+    out = dict(base)
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def _apply_platform(data):
+    """Apply matching `[platforms.<key>]` overrides from an engine.toml (without mutating the raw dict)."""
+    platforms = data.get('platforms')
+    if not isinstance(platforms, dict):
+        return data
+    merged = {k: v for k, v in data.items() if k != 'platforms'}
+    for key in platform_keys():
+        patch = platforms.get(key)
+        if isinstance(patch, dict):
+            merged = _deep_merge(merged, patch)
+    return merged
 
 
 class EngineSpec:
@@ -191,7 +234,7 @@ _cache = {}
 
 def find(name):
     """The description of the engine called `name` (or given as "package.module:Class"). Raises SystemExit if unknown."""
-    key = (name, home())
+    key = (name, home(), platform_keys())
     if key in _cache:
         return _cache[key]
     spec = None
@@ -241,10 +284,10 @@ def catalog_folder(name):
 
 
 def read(folder, source=None):
-    """The description in folder/engine.toml."""
+    """The description in folder/engine.toml (with any matching `[platforms.<key>]` overrides applied)."""
     path = os.path.join(folder, 'engine.toml')
     with open(path, 'rb') as f:
-        return EngineSpec(tomllib.load(f), source or path, folder)
+        return EngineSpec(_apply_platform(tomllib.load(f)), source or path, folder)
 
 
 def known():

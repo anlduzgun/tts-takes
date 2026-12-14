@@ -341,15 +341,44 @@ def test_weights_info_locations(env, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    'system, machine, supported', [('linux', 'arm64', False), ('darwin', 'x86_64', False), ('darwin', 'arm64', True)]
+    'system, machine, title, module, repo',
+    [
+        ('linux', 'x86_64', 'Qwen3-TTS (PyTorch)', 'qwen_tts', 'Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice'),
+        ('linux', 'arm64', 'Qwen3-TTS (PyTorch)', 'qwen_tts', 'Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice'),
+        ('darwin', 'x86_64', 'Qwen3-TTS (PyTorch)', 'qwen_tts', 'Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice'),
+        ('darwin', 'arm64', 'Qwen3-TTS (MLX)', 'mlx_audio', 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit'),
+    ],
 )
-def test_hub_uses_server_hardware_for_mlx(env, monkeypatch, system, machine, supported):
+def test_hub_adapts_qwen3_to_server_hardware(env, monkeypatch, system, machine, title, module, repo):
     monkeypatch.setattr(sys, 'platform', system)
     monkeypatch.setattr('platform.machine', lambda: machine)
+    specs._cache.clear()
+    engine_ops.invalidate_hub_cache()
+    spec = specs.find('qwen3-tts')
+    assert spec.title == title and spec.runtime['module'] == module and spec.models['hf_repo'] == repo
     hub = {e['name']: e for e in engine_ops._hub_engines_static()}
-    assert hub['qwen3-tts']['runnable'] is supported
-    assert hub['qwen3-tts']['availability'] == ('installable' if supported else 'apple_silicon_only')
+    assert hub['qwen3-tts']['runnable'] is True
+    assert hub['qwen3-tts']['availability'] == 'installable'
+    assert hub['qwen3-tts']['title'] == title
     assert all(hub[name]['runnable'] for name in ('kokoro', 'piper', 'chatterbox', 'gemini-tts'))
+
+
+@pytest.mark.parametrize(
+    'system, machine, supported', [('linux', 'arm64', False), ('darwin', 'x86_64', False), ('darwin', 'arm64', True)]
+)
+def test_hub_gates_apple_silicon_only_recipes(env, monkeypatch, system, machine, supported):
+    _write(
+        env['home'] / 'engines' / 'mlx-only' / 'engine.toml',
+        b'name = "mlx-only"\ntitle = "MLX Only"\nadapter = "adapter:X"\n'
+        b'[runtime]\nkind = "python"\nrequires_apple_silicon = true\npackages = ["mlx-audio"]\nmodule = "mlx_audio"\n',
+    )
+    monkeypatch.setattr(sys, 'platform', system)
+    monkeypatch.setattr('platform.machine', lambda: machine)
+    specs._cache.clear()
+    engine_ops.invalidate_hub_cache()
+    hub = {e['name']: e for e in engine_ops._hub_engines_static()}
+    assert hub['mlx-only']['runnable'] is supported
+    assert hub['mlx-only']['availability'] == ('installable' if supported else 'apple_silicon_only')
 
 
 def test_old_installs_pick_up_platform_hints_without_reinstalling(env):
@@ -378,9 +407,7 @@ def test_engine_disk_usage_and_hub_fields(env):
     assert p['download_dir'] == str(env['home'] / 'models' / 'piper') and p['weights_bytes'] > 0
     assert hub['chatterbox']['download_dir'] == specs.find('chatterbox').hf_local_dir()
     assert hub['chatterbox']['weights_location'] == 'none' and hub['chatterbox']['missing_models']
-    assert hub['qwen3-tts']['download_dir'] == str(
-        env['home'] / 'models' / 'qwen3-tts' / 'mlx-community--Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit'
-    )
+    assert hub['qwen3-tts']['download_dir'] == specs.find('qwen3-tts').hf_local_dir()
     g = hub['gemini-tts']
     assert (g['download_dir'], g['weights_location'], g['weights_bytes'], g['venv_bytes']) == (None, 'none', 0, 0)
     previews = [e for e in body['engines'] if e['availability'] in ('catalog_preview', 'connector_roadmap')]
@@ -948,6 +975,9 @@ def test_models_dir_preference_route(env):
 QWEN_REPO = 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit'
 QWEN_DESIGN = 'mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit'
 QWEN_SMALL = 'mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16'
+QWEN_TORCH_SMALL = 'Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice'
+QWEN_TORCH_LARGE = 'Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice'
+QWEN_TORCH_DESIGN = 'Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign'
 PIPER_FILES = [
     'tr_TR-dfki-medium.onnx',
     'tr_TR-dfki-medium.onnx.json',
@@ -1006,7 +1036,7 @@ def _pcm(n, value):
 # ---------------------------------------------------------------- descriptions
 
 
-def test_piper_and_qwen3_descriptions(store):
+def test_piper_and_qwen3_descriptions(store, monkeypatch):
     assert specs.known()[:5] == ['kokoro', 'chatterbox', 'piper', 'qwen3-tts', 'gemini-tts']
     assert not {p['name'] for p in specs.registry_previews()} & {'piper-tts', 'qwen3-tts-mlx'}
 
@@ -1032,6 +1062,10 @@ def test_piper_and_qwen3_descriptions(store):
     assert all(f['url'].startswith(base) and f['url'].endswith('/' + f['file']) for f in files)
     assert [models._url(p, f) for f in files] == [f['url'] for f in files]
 
+    # Apple Silicon -> MLX recipe
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    monkeypatch.setattr('platform.machine', lambda: 'arm64')
+    specs._cache.clear()
     q = specs.find('qwen3-tts')
     assert (q.title, q.adapter, q.provider_type) == ('Qwen3-TTS (MLX)', 'adapter:Qwen3TTSEngine', 'local')
     assert 'Apple Silicon' in q.about and q.license.startswith('Apache-2.0')
@@ -1045,8 +1079,24 @@ def test_piper_and_qwen3_descriptions(store):
     assert q.model_files() == []  # a whole Hugging Face snapshot, not plain downloads
     assert q.models['hf_repo'] == QWEN_REPO and q.models['files'] == ['config.json']
 
+    # Linux -> official PyTorch qwen-tts recipe
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setattr('platform.machine', lambda: 'x86_64')
+    specs._cache.clear()
+    ql = specs.find('qwen3-tts')
+    assert (ql.title, ql.adapter, ql.provider_type) == ('Qwen3-TTS (PyTorch)', 'adapter:Qwen3TTSEngine', 'local')
+    assert 'PyTorch' in ql.about and ql.license.startswith('Apache-2.0')
+    assert ql.defaults['model'] == QWEN_TORCH_SMALL
+    assert ql.controls['model']['options'] == [QWEN_TORCH_SMALL, QWEN_TORCH_LARGE, QWEN_TORCH_DESIGN]
+    assert ql.runtime['packages'] == ['qwen-tts'] and ql.runtime['module'] == 'qwen_tts'
+    assert not ql.runtime.get('requires_apple_silicon')
+    assert ql.models['hf_repo'] == QWEN_TORCH_SMALL and ql.models['files'] == ['config.json']
+
 
 def test_store_folders_match_between_host_and_adapters(store, monkeypatch):
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    monkeypatch.setattr('platform.machine', lambda: 'arm64')
+    specs._cache.clear()
     p, q = specs.find('piper'), specs.find('qwen3-tts')
     piper = _engine(_adapter('piper'), 'PiperEngine', 'piper')
     qwen = _engine(_adapter('qwen3-tts'), 'Qwen3TTSEngine', 'qwen3-tts')
@@ -1064,6 +1114,12 @@ def test_store_folders_match_between_host_and_adapters(store, monkeypatch):
         == q.hf_local_dir(QWEN_DESIGN)
         == '/x/qwen3-tts/mlx-community--Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit'
     )
+
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setattr('platform.machine', lambda: 'x86_64')
+    specs._cache.clear()
+    ql = specs.find('qwen3-tts')
+    assert ql.hf_local_dir() == '/x/qwen3-tts/Qwen--Qwen3-TTS-12Hz-0.6B-CustomVoice' == qwen.local_dir(QWEN_TORCH_SMALL)
 
     monkeypatch.setenv('TTS_TAKES_PIPER_DIR', str(store / 'mine'))  # a folder the user named wins
     assert p.model_dir() == str(store / 'mine') == piper.model_dir()
@@ -1274,6 +1330,9 @@ def _fake_mlx(monkeypatch, seen, models_by_dir):
 
 
 def test_qwen3_custom_voice_design_fallback_and_switch(store, monkeypatch):
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    monkeypatch.setattr('platform.machine', lambda: 'arm64')
+    specs._cache.clear()
     root = store / 'store'
     monkeypatch.setenv('TTS_TAKES_MODELS_DIR', str(root))
     seen = {'seeds': [], 'events': [], 'refs': [], 'calls': []}
@@ -1362,6 +1421,9 @@ def test_qwen3_custom_voice_design_fallback_and_switch(store, monkeypatch):
 
 
 def test_qwen3_asks_before_downloading(store, monkeypatch):
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    monkeypatch.setattr('platform.machine', lambda: 'arm64')
+    specs._cache.clear()
     root = store / 'store'
     monkeypatch.setenv('TTS_TAKES_MODELS_DIR', str(root))
     mod = _adapter('qwen3-tts')
@@ -1400,6 +1462,119 @@ def test_qwen3_asks_before_downloading(store, monkeypatch):
     # a folder the user named holds one model, whichever is asked for
     monkeypatch.setenv('TTS_TAKES_QWEN3_TTS_DIR', str(store / 'mine'))
     assert eng.local_dir(QWEN_DESIGN) == eng.local_dir(QWEN_REPO) == str(store / 'mine')
+
+
+def test_qwen3_pytorch_linux_backend(store, monkeypatch):
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setattr('platform.machine', lambda: 'x86_64')
+    specs._cache.clear()
+    root = store / 'store'
+    monkeypatch.setenv('TTS_TAKES_MODELS_DIR', str(root))
+
+    seen = {'loads': [], 'seeds': [], 'cuda_seeds': [], 'events': [], 'calls': [], 'refs': [], 'in_infer': []}
+    cuda_available = {'on': True}
+
+    class FakeInferenceMode:
+        def __enter__(self):
+            seen['in_infer'].append(True)
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class FakeTensor:
+        def __init__(self, arr):
+            self._arr = arr
+
+        def detach(self):
+            return self
+
+        def cpu(self):
+            return self
+
+        def float(self):
+            return self
+
+        def numpy(self):
+            return self._arr
+
+    fake_torch = _module(
+        'torch',
+        bfloat16='bf16',
+        float16='fp16',
+        float32='fp32',
+        manual_seed=lambda s: seen['seeds'].append(s),
+        inference_mode=lambda: FakeInferenceMode(),
+        cuda=types.SimpleNamespace(
+            is_available=lambda: cuda_available['on'],
+            is_bf16_supported=lambda: True,
+            manual_seed_all=lambda s: seen['cuda_seeds'].append(s),
+            empty_cache=lambda: seen['events'].append('cuda_clear'),
+        ),
+    )
+
+    class CustomTorchModel:
+        def get_supported_speakers(self):
+            return ['Vivian', 'Serena', 'Ryan', 'Aiden', 'Ono_Anna', 'Uncle_Fu', 'Dylan', 'Eric', 'Sohee']
+
+        def generate_custom_voice(self, text, speaker, language='Auto', instruct=None):
+            seen['calls'].append(('custom', {'text': text, 'speaker': speaker, 'language': language, 'instruct': instruct}))
+            return [FakeTensor(np.full(1200, 0.25, np.float32))], 24000
+
+    class DesignTorchModel:
+        def generate_voice_design(self, text, language, instruct):
+            seen['calls'].append(('design', {'text': text, 'language': language, 'instruct': instruct}))
+            return [np.full(900, -0.25, np.float32)], 24000
+
+    by_dir = {}
+    for repo, cls in ((QWEN_TORCH_SMALL, CustomTorchModel), (QWEN_TORCH_DESIGN, DesignTorchModel)):
+        d = root / 'qwen3-tts' / repo.replace('/', '--')
+        d.mkdir(parents=True)
+        (d / 'config.json').write_text('{}')
+        by_dir[d.name] = cls
+
+    class FakeQwen3TTSModel:
+        @staticmethod
+        def from_pretrained(path, device_map=None, dtype=None, attn_implementation=None):
+            seen['loads'].append((os.path.basename(path), device_map, dtype, attn_implementation))
+            m = by_dir[os.path.basename(path)]()
+            seen['refs'].append(weakref.ref(m))
+            return m
+
+    monkeypatch.setitem(sys.modules, 'torch', fake_torch)
+    monkeypatch.setitem(sys.modules, 'qwen_tts', _module('qwen_tts', Qwen3TTSModel=FakeQwen3TTSModel))
+
+    mod = _adapter('qwen3-tts')
+    eng = _engine(mod, 'Qwen3TTSEngine', 'qwen3-tts')
+    assert eng._backend() == 'torch'
+    eng.load()
+    assert seen['loads'] == [('Qwen--Qwen3-TTS-12Hz-0.6B-CustomVoice', 'cuda:0', 'bf16', 'sdpa')]
+
+    s = dict(specs.find('qwen3-tts').defaults, voice='Ono Anna', language='Japanese', style_prompt='Gentle and warm')
+    x, sr = eng.synth('Hello from Linux.', s, 77)
+    assert x.dtype == np.float32 and x.ndim == 1 and len(x) == 1200 and sr == 24000
+    assert seen['seeds'] == [77] and seen['cuda_seeds'] == [77] and seen['in_infer'] == [True]
+    # 'Ono Anna' normalized to the model's supported 'Ono_Anna'
+    assert seen['calls'][-1] == (
+        'custom',
+        {'text': 'Hello from Linux.', 'speaker': 'Ono_Anna', 'language': 'Japanese', 'instruct': 'Gentle and warm'},
+    )
+    assert seen['events'][-1] == 'cuda_clear'
+
+    # Switching to VoiceDesign drops the old model, frees CUDA cache, and calls generate_voice_design
+    seen['events'].clear()
+    x, sr = eng.synth('Ahoy Linux.', {**s, 'model': QWEN_TORCH_DESIGN, 'style_prompt': 'Calm narrator'}, 9)
+    assert len(x) == 900 and sr == 24000
+    assert seen['calls'][-1] == ('design', {'text': 'Ahoy Linux.', 'language': 'Japanese', 'instruct': 'Calm narrator'})
+    assert seen['events'] == ['cuda_clear', 'cuda_clear']
+    gc.collect()
+    assert seen['refs'][0]() is None
+
+    # CPU fallback when CUDA is unavailable
+    cuda_available['on'] = False
+    eng_cpu = _engine(mod, 'Qwen3TTSEngine', 'qwen3-tts')
+    eng_cpu.load()
+    assert seen['loads'][-1] == ('Qwen--Qwen3-TTS-12Hz-0.6B-CustomVoice', 'cpu', 'fp32', 'sdpa')
 
 
 # ---------------------------------------------------------------- kokoro and chatterbox in the central store

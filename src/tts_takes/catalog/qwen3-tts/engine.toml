@@ -1,26 +1,28 @@
 # Engine description, read by tts-takes without importing the engine's code. See ../kokoro/engine.toml for the fields.
+# Default backend: official Alibaba Qwen3-TTS PyTorch package (`qwen-tts`, Linux CUDA GPU or CPU).
+# On Apple Silicon Macs, `[platforms.apple_silicon]` overrides this to use `mlx-audio` and 4-bit MLX weights.
 name = "qwen3-tts"
-title = "Qwen3-TTS (MLX)"
+title = "Qwen3-TTS (PyTorch)"
 adapter = "adapter:Qwen3TTSEngine"
-about = """Alibaba's open-weight Qwen3-TTS through mlx-audio. This adapter requires a Mac with Apple Silicon.
-Nine built-in speakers in ten languages, and a natural-language style prompt that directs the delivery; the VoiceDesign
-model makes a new voice from a description instead. Turkish is not an official language yet."""
+about = """Alibaba's open-weight Qwen3-TTS through the official qwen-tts PyTorch package (CUDA GPU recommended; CPU fallback
+works, slower; optional `sox` system package on Linux). Nine built-in speakers in ten languages, natural-language style
+prompts, and VoiceDesign. Turkish is not an official language yet."""
 languages = ["en", "zh", "ja", "ko", "de", "fr", "es", "it", "pt", "ru"]
-license = "Apache-2.0 (Qwen3-TTS by Alibaba; MLX port by mlx-community)"
+license = "Apache-2.0 (Qwen3-TTS by Alibaba)"
 provider_type = "local"
 
 [specs]
 params = "0.6B / 1.7B"
-disk_size = "~1.3 GB (4-bit MLX)"
+disk_size = "~1.8 GB (0.6B PyTorch)"
 ram_min_gb = 8
-speed_note = "~0.4–1.0x RTF on Apple Silicon (MLX)"
+speed_note = "CUDA GPU recommended (CPU fallback works, slower)"
 turkish = "experimental"
 cloning = false
 style_prompt = true
 multi_speaker = false
 watermark = "None"
-homepage = "https://github.com/Blaizzy/mlx-audio"
-tags = ["mlx", "apple-silicon", "style-prompt", "multilingual"]
+homepage = "https://github.com/QwenLM/Qwen3-TTS"
+tags = ["pytorch", "cuda", "cpu", "style-prompt", "multilingual"]
 
 [capabilities]
 seed = true
@@ -31,27 +33,25 @@ reference_from = false
 style_prompt = true
 
 [runtime]
-requires_apple_silicon = true
 kind = "python"
 python = "3.11"
-packages = ["mlx-audio>=0.2.0"]
-module = "mlx_audio"
+packages = ["qwen-tts"]
+module = "qwen_tts"
 
 [models]
 dir_env = "TTS_TAKES_QWEN3_TTS_DIR"         # or `model_dir` under [engines.qwen3-tts]: a folder with ONE model
 default_dir = "~/.tts-takes/models/qwen3-tts"
-hf_repo = "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit"   # downloaded whole into <models>/qwen3-tts/<owner>--<repo>
-size = "about 1.3 GB"
+hf_repo = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"   # downloaded whole into <models>/qwen3-tts/<owner>--<repo>
+size = "about 1.8 GB"
 files = ["config.json"]   # there once a download is complete
 
 [settings.model]
-default = "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit"
+default = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
 kind = "choice"
 options = [
-  "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit",
-  "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16",
-  "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit",
-  "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit",
+  "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+  "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
 ]
 help = "Which Qwen3-TTS model reads. CustomVoice speaks as a built-in speaker; VoiceDesign makes a voice from the style prompt. Others are downloaded (after asking) when first used."
 
@@ -81,3 +81,33 @@ help = "Reading speed; 1 is normal (used where the model supports it)."
 
 [ui]
 order = ["model", "voice", "language", "style_prompt", "speed"]
+
+[platforms.apple_silicon]
+title = "Qwen3-TTS (MLX)"
+about = """Alibaba's open-weight Qwen3-TTS through mlx-audio on Apple Silicon. Nine built-in speakers in ten languages,
+and a natural-language style prompt that directs the delivery; the VoiceDesign model makes a new voice from a description
+instead. Turkish is not an official language yet."""
+license = "Apache-2.0 (Qwen3-TTS by Alibaba; MLX port by mlx-community)"
+
+[platforms.apple_silicon.specs]
+disk_size = "~1.3 GB (4-bit MLX)"
+speed_note = "~0.4–1.0x RTF on Apple Silicon (MLX)"
+homepage = "https://github.com/Blaizzy/mlx-audio"
+tags = ["mlx", "apple-silicon", "style-prompt", "multilingual"]
+
+[platforms.apple_silicon.runtime]
+packages = ["mlx-audio>=0.2.0"]
+module = "mlx_audio"
+
+[platforms.apple_silicon.models]
+hf_repo = "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit"
+size = "about 1.3 GB"
+
+[platforms.apple_silicon.settings.model]
+default = "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit"
+options = [
+  "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit",
+  "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16",
+  "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit",
+  "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit",
+]

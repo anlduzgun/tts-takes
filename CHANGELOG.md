@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased (0.5.0 — Audio Lab v2)
+## 0.5.0 — Audio Lab v2
 
 - **Platforms.** Tested on macOS and Linux. Windows support is in development.
+- **Qwen3-TTS on Linux (PyTorch) and Apple Silicon (MLX).** `qwen3-tts` now adapts automatically per platform via `[platforms.<key>]` in `engine.toml`: Apple Silicon Macs keep `mlx-audio` (~1.3 GB 4-bit MLX), while Linux uses the official `qwen-tts` PyTorch backend (`Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice` default ~1.8 GB, plus `1.7B-CustomVoice` and `1.7B-VoiceDesign`, CUDA GPU with `sdpa` or CPU fallback).
 - **Linux desktop.** Open project, model and export folders from Studio. Shortcut hints follow your keyboard.
-  Model Hub explains where cloud keys are saved and only offers Qwen3 MLX setup on Apple Silicon.
+  Model Hub explains where cloud keys are saved.
 - **First launch.** Wait for the local studio to respond before opening the browser.
 - **Notebook reliability.** Keep successful outputs when a later voice fails. Allocate notebook names under the
   project lock, preserve restorable names, and find audio and references in folders with square brackets.

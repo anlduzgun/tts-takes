@@ -10,7 +10,8 @@ RUN npm run build
 FROM python:3.11-slim-bookworm
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
-RUN pip install --no-cache-dir uv==0.12.13 && useradd --create-home --uid 1000 studio
+RUN apt-get update && apt-get install -y --no-install-recommends sox && rm -rf /var/lib/apt/lists/* \
+ && pip install --no-cache-dir uv==0.12.13 && useradd --create-home --uid 1000 studio
 COPY README.md LICENSE pyproject.toml ./
 # Engine installs from Model Hub use this local editable package in their own venv.
 COPY --chown=studio:studio engine ./engine
