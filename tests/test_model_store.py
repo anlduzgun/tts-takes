@@ -806,7 +806,8 @@ def test_setup_downloads_a_hugging_face_model_into_the_store(env, fake_hf):
     assert job['result'] == {'engine': 'qwen3-tts', 'installed': False, 'downloaded': repo, 'weights_path': dest}
     assert open(fake_hf).read() == repr((repo, None, dest, None))  # the whole snapshot, no revision
     assert os.path.exists(os.path.join(dest, 'config.json'))
-    assert any(m.startswith(f'Downloading {repo}: ') and m.endswith(' / ~1300 MB') for m in job['logs']), job['logs']
+    expected_mb = f'{engine_ops.parse_size(q.models.get("size")) / 1e6:.0f}'
+    assert any(m.startswith(f'Downloading {repo}: ') and m.endswith(f' / ~{expected_mb} MB') for m in job['logs']), job['logs']
     assert job['progress'] == 100
     hub = {e['name']: e for e in tc.get('/api/hub/engines').json()['engines']}
     assert hub['qwen3-tts']['models_ready'] and hub['qwen3-tts']['model_dir'] == dest
