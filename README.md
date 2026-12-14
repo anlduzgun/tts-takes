@@ -260,7 +260,7 @@ Every engine is a self-contained two-file folder (`engine.toml` + `adapter.py`),
 - **Chatterbox watermark:** Chatterbox embeds Resemble AI's inaudible Perth watermark on every take. `tts-takes` preserves it (including after `deepen`) and offers no option to disable it. Use `tts-takes watermark FILE…` (in the Chatterbox environment) to inspect files.
 - **Disclosure:** Disclose synthetic narration wherever your audience or platform expects it.
 
-`tts-takes` itself (`Copyright © 2026` [@anlduzgun](https://github.com/anlduzgun)) is licensed under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — see [LICENSE](LICENSE) and [NOTICE](NOTICE):
+`tts-takes` itself (Copyright © 2026 [@anlduzgun](https://github.com/anlduzgun)) is licensed under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — see [LICENSE](LICENSE) and [NOTICE](NOTICE):
 
 - **Using the software:** Commercial use is allowed. If you modify, distribute, or host `tts-takes` as a network/SaaS service, you must preserve attribution/copyright notices and release your source code under AGPLv3.
 - **Audio you generate:** The AGPLv3 license applies only to the `tts-takes` software—not to the `.wav` files you synthesize with it. Generated audio can be used commercially according to the license and terms of the TTS engine, voice weights, or cloud provider you choose.
