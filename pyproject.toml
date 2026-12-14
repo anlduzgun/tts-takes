@@ -7,7 +7,7 @@ name = "tts-takes"
 version = "0.5.0"
 description = "Audio Lab & multi-take narration studio: compare local open-source and cloud TTS models in an interactive notebook, pick by ear, export with a manifest."
 readme = "README.md"
-authors = [{ name = "Anıl Düzgün" }]
+authors = [{ name = "anlduzgun" }]
 license = { text = "AGPL-3.0-or-later" }
 requires-python = ">=3.10,<3.14"
 dependencies = [
