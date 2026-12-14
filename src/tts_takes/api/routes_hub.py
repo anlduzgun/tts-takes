@@ -1,4 +1,4 @@
-"""Model Hub, Cloud Credentials (Keychain/env), Global Presets, Preferences, Jobs, and Doctor endpoints."""
+"""Model Hub, Cloud Credentials, Global Presets, Preferences, Jobs, and Doctor endpoints."""
 
 import contextlib
 import os
@@ -203,7 +203,7 @@ def hub_remove(name: str, request: Request, include_weights: bool = False, inclu
 @router.get('/api/hub/storage')
 def hub_storage():
     summary = engine_ops.storage_summary()
-    with contextlib.suppress(OSError):  # so "Open in Finder" shows the (empty) models folder on a fresh install
+    with contextlib.suppress(OSError):  # so "Open folder" shows the (empty) models folder on a fresh install
         os.makedirs(summary['models_root'], exist_ok=True)
     return summary
 

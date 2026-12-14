@@ -1,7 +1,7 @@
 """Talking to engine processes (see tts_takes_engine/host.py for the other side and the protocol).
 
-Every engine runs as one long-lived process in its own Python environment, shared by everything working on narration
-on this machine: the page, Claude's MCP server and the terminal. The first request starts it; it loads its model once
+Windows uses a private stdio process per connection. On macOS and Linux each engine has a long-lived process
+in its own Python environment, shared by the page, MCP server and terminal. The first request starts it; it loads its model once
 and exits after TTS_TAKES_ENGINE_IDLE seconds without requests (default 180; 0 = right after each use, as before 0.4).
 
 Processes are told apart by everything that changes what they do (the engine's Python, adapter, options, description
@@ -21,6 +21,9 @@ import tempfile
 import time
 
 from . import __version__
+from .platform_io import exclusive_lock
+
+USE_STDIO = os.name == 'nt'
 
 _children = []  # engine processes started from here; reaped once they exit, so none lingers as a zombie
 IDLE_DEFAULT = 180  # seconds without requests before an engine process exits and frees its model's memory
@@ -32,7 +35,8 @@ class EngineError(RuntimeError):
 
 
 def run_dir():
-    d = os.environ.get('TTS_TAKES_RUN') or os.path.join(tempfile.gettempdir(), f'tts-takes-{os.getuid()}')
+    default = 'tts-takes' if os.name == 'nt' else f'tts-takes-{os.getuid()}'
+    d = os.environ.get('TTS_TAKES_RUN') or os.path.join(tempfile.gettempdir(), default)
     os.makedirs(d, mode=0o700, exist_ok=True)
     return d
 
@@ -133,6 +137,34 @@ class Connection:
         )
 
 
+class StdioConnection(Connection):
+    """One private process for a batch on platforms without Unix sockets."""
+
+    def __init__(self, python, config, log_path, name):
+        self.name, self.log_path, self.n = name, log_path, 0
+        with open(log_path, 'w') as log:
+            self.proc = subprocess.Popen(
+                [python, '-m', 'tts_takes_engine', 'stdio', json.dumps(config, default=str)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=log,
+                encoding='utf-8',
+                env={**os.environ, 'PYTHONIOENCODING': 'utf-8', 'TTS_TAKES_MODELS_DIR': _models_root()},
+            )
+        self.r, self.w = self.proc.stdout, self.proc.stdin
+
+    def close(self):
+        # EOF ends the host loop even when an adapter refused a request.
+        with contextlib.suppress(OSError):
+            self.w.close()
+        self.r.close()
+        try:
+            self.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+
+
 class Engine:
     """One engine process, started if it is not running. Use connect() for a connection to it."""
 
@@ -143,7 +175,7 @@ class Engine:
         d = run_dir()
         self.sock_path, self.log_path, self.info_path = (os.path.join(d, base + x) for x in ('.sock', '.log', '.json'))
         self.lock_path = os.path.join(d, base + '.lock')
-        if len(self.sock_path) > 100:
+        if not USE_STDIO and len(os.fsencode(self.sock_path)) > 100:
             raise SystemExit(f'the folder for engine sockets is too deep ({d}); set TTS_TAKES_RUN to a short path')
 
     def _try(self):
@@ -187,13 +219,12 @@ class Engine:
         raise EngineError(f'{self.name}: the engine process did not start within {START_TIMEOUT} s:\n{_tail(self.log_path)}')
 
     def connect(self):
+        if USE_STDIO:
+            return StdioConnection(self.python, self.config, self.log_path, self.name)
         c = self._try()
         if c:
             return c
-        import fcntl
-
-        with open(self.lock_path, 'w') as lk:  # two programs starting the same engine at once start it once
-            fcntl.flock(lk, fcntl.LOCK_EX)
+        with exclusive_lock(self.lock_path):  # two programs starting the same engine at once start it once
             return self._try() or self._spawn()
 
     def call(self, cmd, on_log=None, on_ask=None, conn=None, **args):
@@ -235,6 +266,8 @@ def _rss_mb(pids):
 def running(rss=True):
     """[{engine, pid, python, started, sock, rss_mb}] for engine processes that are running now. `rss_mb` is the
     memory a process holds right now (None if it cannot be read, or with rss=False, which skips the `ps` call)."""
+    if USE_STDIO:
+        return []  # no shared engine daemon to discover or signal
     out = []
     d = run_dir()
     for f in sorted(os.listdir(d)):

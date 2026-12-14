@@ -1,8 +1,9 @@
-"""Safe localhost audio Range streaming, reference voice uploads, folder browsing, and Finder reveal."""
+"""Local audio streaming, reference voice uploads, folder browsing and desktop file manager integration."""
 
 import mimetypes
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -242,8 +243,21 @@ def fs_reveal(body: RevealBody):
     target = os.path.abspath(os.path.expanduser(body.path))
     if not os.path.exists(target):
         raise HTTPException(status_code=404, detail='path does not exist')
+    folder = target if os.path.isdir(target) else os.path.dirname(target)
     if sys.platform == 'darwin':
-        cmd = ['open', target] if os.path.isdir(target) else ['open', '-R', target]
-        subprocess.Popen(cmd)
-        return {'ok': True}
-    return {'ok': False, 'message': 'Reveal in Finder is supported on macOS.'}
+        cmd = ['open', target] if folder == target else ['open', '-R', target]
+    elif sys.platform.startswith('linux') and (os.getenv('DISPLAY') or os.getenv('WAYLAND_DISPLAY')):
+        # Never launch an audio player or execute the selected file. Open its directory.
+        if opener := shutil.which('xdg-open'):
+            cmd = [opener, folder]
+        elif gio := shutil.which('gio'):
+            cmd = [gio, 'open', folder]
+        else:
+            raise HTTPException(status_code=503, detail=f'Install xdg-utils or open this folder manually: {folder}')
+    else:
+        raise HTTPException(status_code=503, detail=f'No desktop file manager available. Open this folder manually: {folder}')
+    try:
+        subprocess.run(cmd, check=True, timeout=5, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        raise HTTPException(status_code=503, detail=f'Could not open the folder. Open it manually: {folder}') from None
+    return {'ok': True}

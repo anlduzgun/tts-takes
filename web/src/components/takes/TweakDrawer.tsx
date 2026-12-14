@@ -1,3 +1,4 @@
+import { shortcut } from '@/lib/shortcuts'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Dices, Loader2, Wand2, X } from 'lucide-react'
 import type { HubEngine, RefClip } from '@/types'
@@ -248,9 +249,9 @@ export function TweakDrawer({
         <Button size="xs" variant="ghost" onClick={onClose}>
           Cancel
         </Button>
-        <Button size="xs" variant="primary" disabled={busy || !text.trim()} onClick={() => void generate()} title="Generate (⌘↵)">
+        <Button size="xs" variant="primary" disabled={busy || !text.trim()} onClick={() => void generate()} title={`Generate (${shortcut('↵')})`}>
           {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Wand2 className="w-3 h-3" />}
-          Generate <span className="opacity-70 font-mono">⌘↵</span>
+          Generate <span className="opacity-70 font-mono">{shortcut('↵')}</span>
         </Button>
       </div>
     </div>

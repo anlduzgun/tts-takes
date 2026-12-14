@@ -6,7 +6,7 @@ Thank you for helping. A few things keep this project easy to trust and easy to 
 
 ```bash
 uv venv --python 3.11 .venv
-uv pip install --python .venv/bin/python -e ./engine -e . pytest
+uv pip install --python .venv/bin/python -e ./engine -e '.[test]'
 .venv/bin/python -m pytest -q
 uvx ruff check src engine tests && uvx ruff format --check src engine tests
 ```

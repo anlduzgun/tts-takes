@@ -1,15 +1,13 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { modifier, shortcut } from '@/lib/shortcuts'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BookmarkCheck, Check, Layers, Sparkles, X } from 'lucide-react'
 import type { HubEngine, Preset, RefClip, SynthTarget } from '@/types'
+import { voiceChoices, voiceLabel, voiceSettings } from '@/lib/voiceChoices'
 import { EngineControls } from '@/components/EngineControls'
 import { Button, Input, Select, cn } from '@/components/ui'
 
 export function newTargetId(): string {
   return `t_${Math.random().toString(16).slice(2, 10)}`
-}
-
-function autoLabel(engine: string, settings: Record<string, unknown>): string {
-  return `${engine}${settings.voice ? ` · ${settings.voice}` : ''}`
 }
 
 export interface TargetPopoverProps {
@@ -25,7 +23,7 @@ export interface TargetPopoverProps {
   onClose: () => void
 }
 
-type Tab = 'single' | 'sweep'
+type Tab = 'single' | 'voices' | 'control'
 
 /** Anchored, non-modal popover for adding/editing synth targets (with voice/control sweeps and presets). */
 export function TargetPopover({ engines, defaultEngine, presets, refs, editTarget, onSave, onClose }: TargetPopoverProps) {
@@ -39,12 +37,12 @@ export function TargetPopover({ engines, defaultEngine, presets, refs, editTarge
     const eng = engines.find((e) => e.name === initialEngine)
     return { ...(eng?.defaults || {}), ...(editTarget?.settings || {}) }
   })
-  const [label, setLabel] = useState(editTarget?.label || autoLabel(initialEngine, settings))
-  const [labelEdited, setLabelEdited] = useState(Boolean(editTarget && editTarget.label !== autoLabel(initialEngine, settings)))
+  const [label, setLabel] = useState(editTarget?.label || voiceLabel(initialEngine, settings))
+  const [labelEdited, setLabelEdited] = useState(Boolean(editTarget && editTarget.label !== voiceLabel(initialEngine, settings)))
   const [seed, setSeed] = useState(editTarget?.seed != null ? String(editTarget.seed) : '7')
 
   // Sweep state
-  const [sweepMode, setSweepMode] = useState<'voices' | 'control'>('voices')
+  const options = useMemo(() => engObj ? voiceChoices(engObj, refs ?? [], engines) : [], [engObj, refs, engines])
   const [sweepVoices, setSweepVoices] = useState<string[]>([])
   const [voiceFilter, setVoiceFilter] = useState('')
   const rangeKeys = useMemo(
@@ -60,7 +58,7 @@ export function TargetPopover({ engines, defaultEngine, presets, refs, editTarge
 
   // Auto-label follows the voice unless the user typed their own.
   useEffect(() => {
-    if (!labelEdited) setLabel(autoLabel(engine, settings))
+    if (!labelEdited) setLabel(voiceLabel(engine, settings))
   }, [engine, settings, labelEdited])
 
   // Esc / outside click closes.
@@ -90,11 +88,14 @@ export function TargetPopover({ engines, defaultEngine, presets, refs, editTarge
     const eng = engines.find((x) => x.name === next)
     if (eng) setSettings({ ...eng.defaults })
     setSweepVoices([])
+    setVoiceFilter('')
+    setSweepValues('')
+    setSweepKey('')
   }
 
   const buildSingle = (): SynthTarget => ({
     id: editTarget?.id || newTargetId(),
-    label: label.trim() || autoLabel(engine, settings),
+    label: label.trim() || voiceLabel(engine, settings),
     engine,
     settings,
     seed: seedNum,
@@ -104,15 +105,15 @@ export function TargetPopover({ engines, defaultEngine, presets, refs, editTarge
 
   const sweepTargets = useMemo((): SynthTarget[] => {
     if (!engObj) return []
-    if (sweepMode === 'voices') {
-      return sweepVoices.map((v) => ({
-        id: newTargetId(),
-        label: `${engine} · ${v}`,
-        engine,
-        settings: { ...settings, voice: v },
-        seed: seedNum,
-      }))
+    if (tab === 'voices') {
+      return sweepVoices.flatMap(value => {
+        const choice = options.find(c => c.value === value)
+        if (!choice) return []
+        const next = voiceSettings(settings, choice)
+        return [{ id: newTargetId(), label: voiceLabel(engine, next), engine, settings: next, seed: seedNum }]
+      })
     }
+    if (tab !== 'control' || !sweepKey || (sweepKey === 'seed' && !seedCapable)) return []
     const vals = sweepValues
       .split(/[,\s]+/)
       .map((s) => s.trim())
@@ -122,16 +123,16 @@ export function TargetPopover({ engines, defaultEngine, presets, refs, editTarge
     const uniq = Array.from(new Set(vals))
     return uniq.map((n) =>
       sweepKey === 'seed'
-        ? { id: newTargetId(), label: `${autoLabel(engine, settings)} · seed ${n}`, engine, settings, seed: Math.round(n) }
+        ? { id: newTargetId(), label: `${voiceLabel(engine, settings)} · seed ${n}`, engine, settings, seed: Math.round(n) }
         : {
             id: newTargetId(),
-            label: `${autoLabel(engine, settings)} · ${sweepKey.replace(/_/g, ' ')} ${n}`,
+            label: `${voiceLabel(engine, settings)} · ${sweepKey.replace(/_/g, ' ')} ${n}`,
             engine,
             settings: { ...settings, [sweepKey]: n },
             seed: seedNum,
           },
     )
-  }, [engObj, sweepMode, sweepVoices, sweepValues, sweepKey, engine, settings, seedNum])
+  }, [engObj, tab, options, seedCapable, sweepVoices, sweepValues, sweepKey, engine, settings, seedNum])
 
   const save = (run: boolean) => {
     if (!engine) return
@@ -141,10 +142,9 @@ export function TargetPopover({ engines, defaultEngine, presets, refs, editTarge
 
   const filteredVoices = useMemo(() => {
     const q = voiceFilter.trim().toLowerCase()
-    const all = engObj?.voices || []
-    if (!q) return all
-    return all.filter((v) => v.toLowerCase().includes(q) || (engObj?.voice_meta?.[v] || '').toLowerCase().includes(q))
-  }, [engObj, voiceFilter])
+    if (!q) return options
+    return options.filter(v => [v.label, v.hint, v.group].some(s => s?.toLowerCase().includes(q)))
+  }, [options, voiceFilter])
 
   const rangeHint = (() => {
     const c = engObj?.controls?.[sweepKey]
@@ -169,22 +169,24 @@ export function TargetPopover({ engines, defaultEngine, presets, refs, editTarge
           save(true)
         }
       }}
-      className="absolute left-0 top-full mt-1.5 z-30 w-[min(640px,calc(100vw-3rem))] rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] shadow-2xl outline-none"
+      className="absolute left-0 top-full mt-1.5 z-30 w-full max-w-[640px] rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] shadow-2xl outline-none"
     >
       <div className="flex items-center gap-1 px-3 pt-2.5">
-        {(['single', 'sweep'] as Tab[])
-          .filter((t) => !(editTarget && t === 'sweep'))
+        {(['single', 'voices', 'control'] as Tab[])
+          .filter(t => !editTarget || t === 'single')
           .map((t) => (
             <button
               key={t}
               type="button"
+              aria-pressed={tab === t}
               onClick={() => setTab(t)}
+              title={t === 'control' ? 'Try several values for one setting' : undefined}
               className={cn(
                 'h-6.5 px-2.5 rounded-md text-xs font-medium cursor-pointer',
                 tab === t ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--fg-muted)] hover:text-[var(--fg)]',
               )}
             >
-              {t === 'single' ? (editTarget ? 'Edit target' : 'Target') : 'Voice Sweep'}
+              {t === 'single' ? (editTarget ? 'Edit voice' : 'Single voice') : t === 'voices' ? 'Multiple voices' : 'Variations'}
             </button>
           ))}
         <button
@@ -198,10 +200,10 @@ export function TargetPopover({ engines, defaultEngine, presets, refs, editTarge
       </div>
 
       <div className="p-3 space-y-3 max-h-[60vh] overflow-y-auto">
-        <div className="grid grid-cols-2 gap-2">
+        <div className={cn("grid gap-2", tab === "single" && "sm:grid-cols-2")}>
           <label className="space-y-1">
             <span className="text-[11px] text-[var(--fg-muted)]">Engine</span>
-            <Select className="w-full h-7.5" value={engine} onChange={(e) => changeEngine(e.target.value)}>
+            <Select aria-label="Engine" className="w-full h-7.5" value={engine} onChange={(e) => changeEngine(e.target.value)}>
               {engines.map((e) => (
                 <option key={e.name} value={e.name}>
                   {e.title} (
@@ -217,7 +219,7 @@ export function TargetPopover({ engines, defaultEngine, presets, refs, editTarge
               ))}
             </Select>
           </label>
-          {tab === 'single' ? (
+          {tab === 'single' && (
             <label className="space-y-1">
               <span className="text-[11px] text-[var(--fg-muted)]">
                 Label {labelEdited ? '' : <span className="text-[var(--fg-faint)]">(auto)</span>}
@@ -231,33 +233,12 @@ export function TargetPopover({ engines, defaultEngine, presets, refs, editTarge
                 }}
               />
             </label>
-          ) : (
-            <div className="space-y-1">
-              <span className="text-[11px] text-[var(--fg-muted)]">Sweep</span>
-              <div className="flex gap-1">
-                {(['voices', 'control'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setSweepMode(m)}
-                    className={cn(
-                      'h-7.5 px-2.5 rounded-lg text-xs cursor-pointer border',
-                      sweepMode === m
-                        ? 'border-[var(--accent)] text-[var(--accent)] bg-[var(--accent-soft)]'
-                        : 'border-[var(--border)] text-[var(--fg-muted)] hover:text-[var(--fg)]',
-                    )}
-                  >
-                    {m === 'voices' ? 'Several voices' : 'A control'}
-                  </button>
-                ))}
-              </div>
-            </div>
           )}
         </div>
 
         {tab === 'single' && engObj && (
           <>
-            <EngineControls engine={engObj} settings={settings} onChange={setSettings} refs={refs} compact />
+            <EngineControls engines={engines} engine={engObj} settings={settings} onChange={setSettings} refs={refs} compact />
             {seedCapable && (
               <label className="flex items-center gap-2">
                 <span className="text-[11px] text-[var(--fg-muted)]">Seed</span>
@@ -271,59 +252,61 @@ export function TargetPopover({ engines, defaultEngine, presets, refs, editTarge
           </>
         )}
 
-        {tab === 'sweep' && engObj && sweepMode === 'voices' && (
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] text-[var(--fg-muted)]">
-                {sweepVoices.length} of {engObj.voices.length} voices
-              </span>
-              <input
-                placeholder="Filter…"
-                value={voiceFilter}
-                onChange={(e) => setVoiceFilter(e.target.value)}
-                className="ml-auto h-6 w-36 px-2 text-[11px] rounded bg-[var(--bg)] border border-[var(--border)] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
-              />
-              {sweepVoices.length > 0 && (
-                <button
-                  type="button"
-                  className="text-[11px] text-[var(--fg-muted)] hover:text-[var(--fg)] cursor-pointer"
-                  onClick={() => setSweepVoices([])}
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-            {engObj.voices.length === 0 ? (
-              <div className="text-[11px] text-[var(--fg-muted)]">This engine has no voice list — sweep a control instead.</div>
+        {tab === 'voices' && engObj && (
+          <div className="space-y-2">
+            {options.length > 0 ? (
+              <>
+                <div className="flex items-center gap-2 text-xs text-[var(--fg-muted)]">
+                  <span>{sweepTargets.length} selected</span>
+                  {sweepVoices.length > 0 && (
+                    <button type="button" className="text-[var(--accent)] cursor-pointer" onClick={() => setSweepVoices([])}>
+                      Clear
+                    </button>
+                  )}
+                  {options.length > 6 && (
+                    <Input aria-label="Filter voices" placeholder="Filter voices" value={voiceFilter}
+                      onChange={e => setVoiceFilter(e.target.value)} className="ml-auto h-7 w-40" />
+                  )}
+                </div>
+                <div className="max-h-56 overflow-y-auto space-y-2">
+                  {Array.from(new Set(filteredVoices.map(v => v.group))).map(group => (
+                    <fieldset key={group} className="min-w-0">
+                      {group && <legend className="text-[11px] font-medium text-[var(--fg-muted)] mb-1">{group}</legend>}
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
+                        {filteredVoices.filter(v => v.group === group).map(v => {
+                          const on = sweepVoices.includes(v.value)
+                          return (
+                            <label key={v.value} title={v.hint || v.label}
+                              className={cn('flex items-center gap-2 px-2 h-8 rounded-md text-xs cursor-pointer',
+                                on ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'hover:bg-[var(--bg-subtle)] text-[var(--fg-muted)]')}>
+                              <input type="checkbox" checked={on} className="accent-[var(--accent)]"
+                                onChange={() => setSweepVoices(p => on ? p.filter(x => x !== v.value) : [...p, v.value])} />
+                              <span className="truncate">{v.label}</span>
+                            </label>
+                          )
+                        })}
+                      </div>
+                    </fieldset>
+                  ))}
+                  {!filteredVoices.length && <p className="text-xs text-[var(--fg-muted)]">No matching voices.</p>}
+                </div>
+                {engObj.controls?.ref?.kind === 'ref' && (
+                  <p className="text-xs text-[var(--fg-muted)]">
+                    {engObj.title.split(' (')[0]} has one built-in voice. Add recordings you have permission to use in Reference Audio.
+                  </p>
+                )}
+              </>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-0.5 max-h-48 overflow-y-auto">
-                {filteredVoices.map((v) => {
-                  const on = sweepVoices.includes(v)
-                  return (
-                    <label
-                      key={v}
-                      className={cn(
-                        'flex items-center gap-1.5 px-1.5 py-1 rounded text-[11px] cursor-pointer',
-                        on ? 'bg-[var(--accent-soft)] text-[var(--fg)]' : 'hover:bg-[var(--bg-subtle)] text-[var(--fg-muted)]',
-                      )}
-                      title={engObj.voice_meta?.[v] || v}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={on}
-                        onChange={() => setSweepVoices((p) => (on ? p.filter((x) => x !== v) : [...p, v]))}
-                        className="accent-[var(--accent)]"
-                      />
-                      <span className="font-mono truncate">{v}</span>
-                    </label>
-                  )
-                })}
-              </div>
+              <p className="text-xs text-[var(--fg-muted)]">
+                {engObj.installed ? 'No named voices available. Try Variations.' : 'Set up this engine in Model Hub to see voices.'}
+              </p>
             )}
           </div>
         )}
 
-        {tab === 'sweep' && engObj && sweepMode === 'control' && (
+        {tab === 'control' && engObj && (!seedCapable && !rangeKeys.length ? (
+          <p className="text-xs text-[var(--fg-muted)]">This engine has no adjustable ranges. Try Multiple voices.</p>
+        ) : (
           <div className="flex flex-wrap items-end gap-2">
             <label className="space-y-1">
               <span className="text-[11px] text-[var(--fg-muted)]">Control</span>
@@ -346,12 +329,12 @@ export function TargetPopover({ engines, defaultEngine, presets, refs, editTarge
               />
             </label>
             <div className="w-full text-[11px] text-[var(--fg-faint)]">
-              Other settings come from the engine defaults{settings.voice ? ` (voice ${String(settings.voice)})` : ''}.
+              Other settings follow the Single voice tab.
             </div>
           </div>
-        )}
+        ))}
 
-        {tab === 'sweep' && sweepTargets.length > 0 && (
+        {tab === 'control' && sweepTargets.length > 0 && (
           <div className="flex flex-wrap gap-1">
             {sweepTargets.map((t) => (
               <span key={t.id} className="px-1.5 rounded bg-[var(--bg-subtle)] text-[10px] font-mono text-[var(--fg-muted)] leading-[18px]">
@@ -377,7 +360,7 @@ export function TargetPopover({ engines, defaultEngine, presets, refs, editTarge
                       { run: e.metaKey || e.ctrlKey },
                     )
                   }
-                  title={`${p.engine}${p.description ? ` — ${p.description}` : ''} (⌘-click: add & run)`}
+                  title={`${p.engine}${p.description ? ` — ${p.description}` : ''} (${modifier}-click to add & run)`}
                   className="inline-flex items-center gap-1.5 h-6 px-2 rounded-md bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[11px] text-[var(--fg)] cursor-pointer"
                 >
                   <span
@@ -395,18 +378,18 @@ export function TargetPopover({ engines, defaultEngine, presets, refs, editTarge
       </div>
 
       <div className="flex items-center justify-end gap-2 px-3 py-2 border-t border-[var(--border)]">
-        <span className="mr-auto text-[11px] text-[var(--fg-faint)]">⌘↵ save &amp; run · Esc close</span>
-        <Button size="xs" variant="ghost" onClick={() => save(true)} disabled={tab === 'sweep' && sweepTargets.length === 0}>
+        <span className="mr-auto text-[11px] text-[var(--fg-faint)]">{shortcut('↵')} save &amp; run · Esc close</span>
+        <Button size="xs" variant="ghost" onClick={() => save(true)} disabled={tab !== 'single' && sweepTargets.length === 0}>
           <Sparkles className="w-3 h-3" /> Save &amp; Run
         </Button>
-        <Button size="xs" variant="primary" onClick={() => save(false)} disabled={tab === 'sweep' && sweepTargets.length === 0}>
+        <Button size="xs" variant="primary" onClick={() => save(false)} disabled={tab !== 'single' && sweepTargets.length === 0}>
           {tab === 'single' ? (
             <>
-              <Check className="w-3 h-3" /> {editTarget ? 'Save Target' : 'Add Target'}
+              <Check className="w-3 h-3" /> {editTarget ? 'Save voice' : 'Add voice'}
             </>
           ) : (
             <>
-              <Layers className="w-3 h-3" /> Add {sweepTargets.length} Target{sweepTargets.length === 1 ? '' : 's'}
+              <Layers className="w-3 h-3" /> Add {sweepTargets.length || ''} {tab === 'voices' ? 'voice' : 'variation'}{sweepTargets.length === 1 ? '' : 's'}
             </>
           )}
         </Button>

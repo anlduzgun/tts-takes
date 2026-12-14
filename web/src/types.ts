@@ -9,6 +9,7 @@ export interface EngineControl {
 
 export interface ProviderAuthStatus {
   provider: string
+  preferred_storage?: 'file' | 'keychain'
   configured: boolean
   source: string | null
   masked: string | null
@@ -20,7 +21,7 @@ export interface HubEngine {
   name: string
   title: string
   provider_type: 'local' | 'cloud'
-  availability: 'ready' | 'needs_key' | 'installed' | 'installable' | 'catalog_preview' | 'connector_roadmap'
+  availability: 'ready' | 'needs_key' | 'installed' | 'installable' | 'catalog_preview' | 'connector_roadmap' | 'apple_silicon_only'
   runnable: boolean
   installed: boolean
   builtin: boolean

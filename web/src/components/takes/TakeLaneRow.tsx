@@ -1,5 +1,5 @@
 import React from 'react'
-import { Bot, Pause, Play, Star } from 'lucide-react'
+import { Bot, Pause, Play, Sparkles } from 'lucide-react'
 import type { ActiveTrack } from '@/types'
 import { audioEngine, useAudioSelector } from '@/lib/audioEngine'
 import { formatAgentLabel, isAgentAuthor } from '@/lib/agentBrief'
@@ -15,10 +15,10 @@ import type { DiffChip } from './diffChips'
  * / `maxDuration` lines up vertically across rows.
  */
 export const LANE_COLS = {
-  lead: 'w-[44px]', // tree connector + [#n]
-  play: 'w-8',
-  label: 'flex-1 @[720px]:flex-none @[720px]:w-[162px]',
-  readout: 'w-[122px] @max-[490px]:hidden',
+  lead: 'w-8', // tree connector + [#n]
+  play: 'w-9',
+  label: 'flex-1 @[720px]:flex-none @[720px]:w-[140px]',
+  readout: 'w-12 @max-[430px]:hidden',
 }
 
 export interface TakeLaneAction {
@@ -45,7 +45,7 @@ export interface TakeLaneRowProps {
   providerType?: 'local' | 'cloud'
   /** Who made the take. Agent authors ('claude', 'codex', …) get a small pill next to the engine (not in blind mode). */
   author?: string | null
-  /** One-line rationale (an agent's "why", a fork note). Shown muted and truncated; full text in the tooltip. */
+  /** One-line rationale (an agent's "why", a fork note). Shown in Details. */
   origin?: string | null
   dur?: number | null
   lufs?: number | null
@@ -73,8 +73,12 @@ export interface TakeLaneRowProps {
   actionsWidth?: number
   /** Extra inline content under the label (e.g. an "In script · [04]" pill). */
   labelExtra?: React.ReactNode
-  /** Full-width content under the row, aligned with the label column (notes, etc.). */
-  footer?: React.ReactNode
+  details?: boolean
+  seed?: number | null
+  editingNote?: boolean
+  note?: React.ReactNode
+  suggestionCount?: number
+  suggestions?: React.ReactNode
   waveHeight?: number
   /** Row clicked / waveform activated → set roving focus. */
   onFocus?: () => void
@@ -131,19 +135,41 @@ export function TakeLaneRow({
   guides,
   focused,
   picked,
-  starred,
   hidden,
   blind,
   actions,
   actionsWidth = 140,
   labelExtra,
-  footer,
-  waveHeight = 34,
+  details,
+  seed,
+  editingNote,
+  note,
+  suggestionCount = 0,
+  suggestions,
+  waveHeight = 52,
   onFocus,
   className,
 }: TakeLaneRowProps) {
   const isPlaying = useAudioSelector((s) => s.track?.id === track.id && s.playing)
   const slot = useAudioSelector((s) => (s.slotA?.id === track.id ? 'A' : s.slotB?.id === track.id ? 'B' : null))
+  const [panel, setPanel] = React.useState<'notes' | 'agent' | null>(null)
+  const [marker, setMarker] = React.useState<string | null>(null)
+  const noteAction = actions?.find(a => a.key === 'note')
+  const count = (track.regions?.length || 0) + Number(Boolean(noteAction?.active))
+  const showNotes = panel === 'notes' && count > 0
+  const tools = (actions || []).map(a => {
+    if (a.key !== 'note' || !count) return a
+    return {
+      ...a, label: showNotes ? 'Hide notes' : count === 1 ? 'Show note' : 'Show notes', active: showNotes,
+      icon: <>{a.icon}<span className="ml-0.5 text-[11px]">{count}</span></>,
+      onClick: () => { setMarker(null); setPanel(showNotes ? null : 'notes') },
+    }
+  })
+  if (suggestionCount && !blind) tools.push({
+    key: 'agent', label: panel === 'agent' ? 'Hide agent suggestions' : 'Agent suggestions',
+    icon: <><Sparkles size={16} /><span className="ml-0.5 text-[11px]">{suggestionCount}</span></>,
+    active: panel === 'agent', onClick: () => setPanel(panel === 'agent' ? null : 'agent'),
+  })
   const overMax = Boolean(maxDuration && dur && dur > maxDuration)
   const agentLabel = !blind && isAgentAuthor(author) ? formatAgentLabel(author as string) : null
   const why = !blind && origin ? origin.trim() : ''
@@ -153,9 +179,10 @@ export function TakeLaneRow({
       data-take-id={takeId ?? track.id}
       onMouseDown={() => onFocus?.()}
       className={cn(
-        '@container group/lane relative rounded-lg px-1.5 py-2 transition-colors',
+        '@container group/lane relative rounded-xl px-1.5 py-3 transition-colors',
+        isPlaying && 'tt-playing',
         'hover:bg-[var(--bg-hover)]/60',
-        focused && 'bg-[var(--bg-hover)]/70 ring-1 ring-[var(--accent)]/60',
+        focused && 'bg-[var(--bg-hover)]/50',
         picked && !focused && 'ring-1 ring-[var(--local)]/60',
         hidden && 'opacity-50',
         className,
@@ -188,20 +215,19 @@ export function TakeLaneRow({
           title={isPlaying ? 'Pause' : blind ? 'Play candidate' : 'Play · Shift-click to compare with the current take'}
           aria-label={`${isPlaying ? 'Pause' : 'Play'} ${track.title}`}
           className={cn(
-            'shrink-0 flex items-center justify-center w-8 h-8 rounded-full transition-colors cursor-pointer',
+            'shrink-0 flex items-center justify-center w-9 h-9 rounded-full transition-colors cursor-pointer',
             isPlaying
               ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-              : 'bg-[var(--bg-subtle)] text-[var(--fg)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]',
+              : 'bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-fg)]',
           )}
         >
-          {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3 translate-x-[1px]" />}
+          {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3.5 h-3.5 fill-current translate-x-[1px]" />}
         </button>
 
         {/* Label column */}
         <div className={cn('min-w-0 shrink-0', LANE_COLS.label)}>
           <div className="flex items-center gap-1.5 min-w-0">
-            {starred && <Star className="w-3 h-3 shrink-0 text-[var(--star)]" fill="currentColor" aria-label="Starred" />}
-            <span className="text-xs font-medium text-[var(--fg)] truncate" title={label}>
+            <span className={cn('text-[13px] font-medium truncate', isPlaying && 'text-[var(--accent)]')} title={[label, !blind && engine].filter(Boolean).join(' · ')}>
               {label}
             </span>
             {slot && (
@@ -210,9 +236,9 @@ export function TakeLaneRow({
               </span>
             )}
           </div>
-          {!blind && (engine || agentLabel) && (
+          {!blind && (agentLabel || providerType === 'cloud') && (
             <div className="mt-0.5 flex items-center gap-1 min-w-0 overflow-hidden">
-              {engine && (
+              {engine && providerType === 'cloud' && (
                 <span
                   className={cn(
                     'shrink-0 px-1.5 py-px rounded text-[10px] font-medium leading-tight',
@@ -235,21 +261,7 @@ export function TakeLaneRow({
               )}
             </div>
           )}
-          {((!blind && diffChips && diffChips.length > 0) || labelExtra) && (
-            <div className="flex items-center gap-1 mt-0.5 overflow-hidden whitespace-nowrap">
-              {labelExtra}
-              {!blind &&
-                (diffChips || []).map((c) => (
-                  <span
-                    key={c.key}
-                    title={c.label}
-                    className="shrink-0 max-w-[150px] truncate px-1.5 rounded bg-[var(--bg-subtle)] text-[10px] font-mono text-[var(--fg-muted)] leading-[16px]"
-                  >
-                    {c.label}
-                  </span>
-                ))}
-            </div>
-          )}
+          {!blind && labelExtra && <div className="mt-1 flex">{labelExtra}</div>}
         </div>
 
         {/* Waveform (flex) */}
@@ -259,65 +271,51 @@ export function TakeLaneRow({
             height={waveHeight}
             variant="lane"
             timeScaleMax={blind ? undefined : timeScaleMax}
-            maxDuration={blind ? null : maxDuration}
-            pauses={pauses}
+            maxDuration={!blind && (details || overMax) ? maxDuration : null}
+            pauses={details ? pauses : undefined}
             onActivate={onFocus}
+            onMarker={blind ? undefined : (id) => {
+              setMarker(id)
+              setPanel('notes')
+            }}
           />
         </div>
 
-        {/* Readout */}
-        <div
-          title={blind ? undefined : 'Duration and optional time limit · Loudness (LUFS) · Pitch (Hz) and range (semitones)'}
-          className={cn('shrink-0 text-right font-mono text-[11px] tabular-nums leading-tight', LANE_COLS.readout)}
-        >
-          {blind ? (
-            <span className="text-[var(--fg-faint)]">— hidden —</span>
-          ) : (
-            <>
-              <div className={cn(overMax ? 'text-[var(--warn)] font-semibold' : 'text-[var(--fg)]')}>
-                {dur != null ? `${dur.toFixed(2)}s` : '—'}
-                {maxDuration ? <span className="text-[var(--fg-faint)] font-normal"> /{maxDuration}</span> : null}
-              </div>
-              <div className="text-[var(--fg-muted)]">
-                {lufs != null ? `${lufs.toFixed(1)} LUFS` : '—'}
-                {pitchHz ? ` · ${Math.round(pitchHz)}Hz` : ''}
-              </div>
-              {pitchHz && pitchRangeSt ? (
-                <div className="text-[var(--fg-muted)] text-[10px]">±{pitchRangeSt} st</div>
-              ) : null}
-            </>
-          )}
+        <div className={cn('shrink-0 text-right text-xs tabular-nums', LANE_COLS.readout,
+          overMax ? 'text-[var(--warn)] font-medium' : 'text-[var(--fg-muted)]')}
+          title={overMax ? 'Longer than the target of ' + maxDuration + 's' : undefined}>
+          {!blind && dur != null && dur.toFixed(2) + 's'}
         </div>
 
         {actionsWidth > 0 && (
           <div className="flex shrink-0 items-center justify-end gap-1" style={{ width: actionsWidth }}>
-            <TakeActions actions={actions || []} onFocus={onFocus} />
+            <TakeActions actions={tools} onFocus={onFocus} />
           </div>
         )}
       </div>
 
-      {why && (
-        <div className="flex">
-          <div className={cn('shrink-0', LANE_COLS.lead)} />
-          <div className="shrink-0 w-8 ml-2" />
-          <p
-            title={origin ?? undefined}
-            className="flex-1 min-w-0 ml-2 max-w-xl truncate text-[11px] leading-4 text-[var(--fg-faint)]"
-          >
-            {why}
-          </p>
+      {!blind && details && (
+        <div className="tt-measurements">
+          {engine && <span>{engine}</span>}
+          {seed != null && <span>Seed {seed}</span>}
+          {maxDuration != null && <span>Max {maxDuration}s</span>}
+          {lufs != null && <span title="Loudness">{lufs.toFixed(1)} LUFS</span>}
+          {pitchHz != null && <span title="Pitch">{Math.round(pitchHz)} Hz</span>}
+          {pitchRangeSt != null && <span title="Pitch range">±{pitchRangeSt} st</span>}
+          {diffChips?.map(c => <span className="text-[var(--accent)]" key={c.key}>{c.label}</span>)}
+          {why && <span className="basis-full break-words">{why}</span>}
         </div>
       )}
-      {track.review && (
-        <div className="@[720px]:ml-[96px]">
-          <RegionNotes track={track} blind={blind} />
-        </div>
-      )}
-      {footer && (
-        <div className="flex">
-          <div className={cn('shrink-0', LANE_COLS.lead)} />
-          <div className="shrink-0 w-8 ml-2" />
-          <div className="flex-1 min-w-0 ml-2">{footer}</div>
+      {track.review && !blind && (
+        <div className="@[720px]:ml-20">
+          <RegionNotes track={track} expanded={showNotes} marker={marker} />
+          {(editingNote || showNotes) && note}
+          {showNotes && !note && noteAction && (
+            <button type="button" className="text-xs text-[var(--accent)] py-1 cursor-pointer" onClick={noteAction.onClick}>
+              + Note on the whole take
+            </button>
+          )}
+          {suggestions && <div hidden={panel !== 'agent'}>{suggestions}</div>}
         </div>
       )}
     </div>

@@ -30,6 +30,15 @@ export function isEngineReady(e: HubEngine): boolean {
   return e.installed && e.models_ready
 }
 
+// Quick Lab starts locally. Cloud use requires both consent and selection for this prompt.
+export function quickLabEngines(engines: HubEngine[], choices: Record<string, boolean>): HubEngine[] {
+  return engines.filter(e => {
+    if (!isEngineReady(e)) return false
+    if (e.provider_type === 'cloud') return Boolean(e.auth_status?.consent && choices[e.name] === true)
+    return choices[e.name] ?? true
+  })
+}
+
 /** A runnable local engine that still needs Download & Install (environment and/or weights). */
 export function setupNeeded(e: Pick<HubEngine, 'runnable' | 'provider_type' | 'installed' | 'models_ready'>): boolean {
   return e.runnable && e.provider_type === 'local' && !(e.installed && e.models_ready)

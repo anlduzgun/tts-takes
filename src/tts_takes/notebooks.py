@@ -96,11 +96,6 @@ def get_notebook(project, notebook_id):
 
 def create_notebook(project, title='Voice Exploration', cells=None, notebook_id=None):
     base = notebook_id or _slug(title)
-    nid = base
-    k = 2
-    while os.path.exists(_nb_path(project, nid)):
-        nid = f'{base}-{k}'
-        k += 1
     now = _now()
     if cells is None:
         cells = [
@@ -114,8 +109,21 @@ def create_notebook(project, title='Voice Exploration', cells=None, notebook_id=
                 'outputs': [],
             }
         ]
-    nb = {'schema': 1, 'id': nid, 'title': title.strip() or 'Untitled Notebook', 'created': now, 'updated': now, 'cells': cells}
     with project.locked():
+        # Allocate generated IDs under the write lock and keep deleted IDs free for restore.
+        nid = base
+        k = 2
+        while os.path.exists(_nb_path(project, nid)) or (not notebook_id and os.path.exists(_trash_path(project, nid))):
+            nid = f'{base}-{k}'
+            k += 1
+        nb = {
+            'schema': 1,
+            'id': nid,
+            'title': title.strip() or 'Untitled Notebook',
+            'created': now,
+            'updated': now,
+            'cells': cells,
+        }
         _write_nb(project, nid, nb)
     project.store.log('you', 'notebook_create', notebook=nid, title=nb['title'])
     return nb
@@ -153,10 +161,10 @@ def _trash_path(project, notebook_id):
 def delete_notebook(project, notebook_id):
     """Soft-delete: move the notebook to `notebooks/.trash/<id>.lab.json` (so it can be restored)."""
     path = _nb_path(project, notebook_id)
-    if not os.path.exists(path):
-        raise SystemExit(f'notebook "{notebook_id}" not found')
     trash = _trash_path(project, notebook_id)
     with project.locked():
+        if not os.path.exists(path):
+            raise SystemExit(f'notebook "{notebook_id}" not found')
         os.makedirs(os.path.dirname(trash), exist_ok=True)
         os.replace(path, trash)
     project.store.log('you', 'notebook_delete', notebook=notebook_id)
@@ -349,7 +357,6 @@ def run_cell(project, notebook_id, cell_id, target_ids=None, log=print, by='note
         except BaseException:
             log(f'target:{tid}:failed')
             raise
-        log(f'target:{tid}:done')
         out_rec = {
             'id': oid,
             'target_id': t.get('id'),
@@ -365,13 +372,15 @@ def run_cell(project, notebook_id, cell_id, target_ids=None, log=print, by='note
         }
         out_rec['by'] = by
         _save_output_json(project, rel_wav, out_rec)
+        # A later engine may fail. Keep completed takes and merge edits made during generation.
+        with project.locked():
+            nb = get_notebook(project, notebook_id)
+            _, live = _find_cell(nb, cell_id)
+            live.setdefault('outputs', []).append(out_rec)
+            _write_nb(project, notebook_id, nb)
         created.append(out_rec)
+        log(f'target:{tid}:done')
 
-    with project.locked():
-        nb = get_notebook(project, notebook_id)
-        _, cell = _find_cell(nb, cell_id)
-        cell.setdefault('outputs', []).extend(created)
-        _write_nb(project, notebook_id, nb)
     project.store.log(_who(by), 'notebook_run', notebook=notebook_id, cell=cell_id, count=len(created))
     return created
 

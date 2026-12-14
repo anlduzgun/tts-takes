@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 
 from .specs import home
 
@@ -100,13 +101,16 @@ def _file_read():
 def _file_write(data):
     path = _secrets_file()
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + '.tmp'
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-        f.write('\n')
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    # Create a fresh owner-only file before writing any key material.
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.secrets-')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write('\n')
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def mask(value):
@@ -169,6 +173,7 @@ def provider_status(provider, env_vars=()):
         'provider': provider,
         'configured': bool(val),
         'source': source,
+        'preferred_storage': 'keychain' if _use_keychain() else 'file',
         'masked': mask(val),
         'env_vars': list(env_vars),
         'consent': bool(load_preferences().get('cloud_consent', {}).get(provider)),

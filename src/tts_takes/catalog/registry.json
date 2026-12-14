@@ -33,7 +33,7 @@
       "params": "~460M",
       "disk_size": "~1.9 GB",
       "ram_min_gb": 8,
-      "speed_note": "~1.5–3x RTF on Apple Silicon",
+      "speed_note": "Varies by CPU and GPU",
       "turkish": "native",
       "cloning": true,
       "style_prompt": false,

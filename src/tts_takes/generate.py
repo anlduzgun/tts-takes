@@ -9,6 +9,7 @@ import sys
 import time
 
 from .audio import measure
+from .platform_io import exclusive_lock, relative_path
 from .specs import find
 
 # What a Kokoro voice reads to become a reference clip for Chatterbox (`ref = "kokoro:am_onyx@0.85"`).
@@ -109,10 +110,9 @@ def run_engine(project, engine, jobs, log=print):
     from .engine_client import terminal_asker
 
     proc = engine_process(project, engine)
-    log(
-        f'{engine}: {len(jobs)} take(s) to generate'
-        + ('' if proc.python == sys.executable else f' (using {os.path.relpath(proc.python, project.root)})')
-    )
+    interpreter = relative_path(proc.python, project.root) if project else proc.python
+    runtime = '' if proc.python == sys.executable else f' (using {interpreter})'
+    log(f'{engine}: {len(jobs)} take(s) to generate{runtime}')
     ask, say = terminal_asker(log), (lambda m: log(f'[{engine}] {m}'))
     from .models import ensure
 
@@ -278,25 +278,8 @@ class _Busy:
             pass
 
 
-class _GenLock:
-    """One generation at a time across processes (page, Claude, terminal): two big models at once can exhaust memory."""
-
-    def __init__(self, project):
-        self.path = project.file('.generating')
-
-    def __enter__(self):
-        import fcntl
-
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        self.f = open(self.path, 'w')
-        fcntl.flock(self.f, fcntl.LOCK_EX)
-
-    def __exit__(self, *a):
-        self.f.close()
-
-
 def _run(project, refs, per, log, by='config'):
-    with _GenLock(project), _Busy(project, by, [j['label'] for js in per.values() for j in js]):
+    with exclusive_lock(project.file('.generating')), _Busy(project, by, [j['label'] for js in per.values() for j in js]):
         if refs:
             run_engine(project, 'kokoro', list(refs.values()), log)
         for engine in sorted(per, key=lambda e: e != 'kokoro'):
@@ -513,7 +496,7 @@ def synth_single(
         'mark': ' '.join(marks) if marks else None,
     }
     if project:
-        with _GenLock(project), _Busy(project, by, [label]):
+        with exclusive_lock(project.file('.generating')), _Busy(project, by, [label]):
             if ref_job:
                 run_engine(project, 'kokoro', [ref_job], log)
             run_engine(project, engine, [job], log)

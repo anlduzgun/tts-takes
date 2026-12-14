@@ -121,7 +121,7 @@ export function ModelStorageCard({ modelsDir, onUpdatePrefs, onToast, onHubChang
             disabled={!root}
             onClick={() => void api.revealFs(root).catch((e: Error) => onToast(e.message, 'err'))}
           >
-            <FolderOpen className="w-3 h-3" /> Open in Finder
+            <FolderOpen className="w-3 h-3" /> Open folder
           </Button>
           <Button size="xs" variant="secondary" onClick={() => setPickerOpen(true)}>
             <FolderInput className="w-3 h-3" /> Change Folder
@@ -188,7 +188,7 @@ export function ModelStorageCard({ modelsDir, onUpdatePrefs, onToast, onHubChang
                               type="button"
                               onClick={() => void api.revealFs(item.weights_path!).catch((e: Error) => onToast(e.message, 'err'))}
                               className="block max-w-full text-left font-mono text-[11px] text-[var(--fg-faint)] hover:text-[var(--fg)] truncate cursor-pointer"
-                              title={`Open ${item.weights_path} in Finder`}
+                              title={`Open ${item.weights_path}`}
                             >
                               {shortenHome(item.weights_path)}
                             </button>

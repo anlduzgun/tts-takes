@@ -80,11 +80,14 @@ export function ProviderKeyForm({ engine, onSaved, onError, autoFocus, className
           className="mt-0.5 accent-[var(--accent)]"
         />
         <span>
-          I agree that text I synthesize with {engine.title} is sent to the provider.
-          {engine.auth?.privacy_notice ? ` ${engine.auth.privacy_notice}` : ''} The key is stored in the macOS Keychain,
-          never in project folders.
+          {engine.auth?.privacy_notice || `Text is sent to ${engine.title} for synthesis.`} I agree to this use.
         </span>
       </label>
+      <p className="text-[11px] text-[var(--fg-muted)]">
+        {engine.auth_status?.preferred_storage === 'keychain'
+          ? 'Saved outside your projects in Keychain, with a private local file as fallback.'
+          : 'Saved outside your projects in a plain-text file with owner-only permissions.'}
+      </p>
       {engine.auth?.key_url && (
         <a
           href={engine.auth.key_url}

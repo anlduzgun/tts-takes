@@ -610,3 +610,78 @@ def test_agents_config_endpoint_and_cli_optional_mcp(collab_env, monkeypatch):
     assert called == [None]
     cli.main(['mcp', collab_env['p1'].config_path])
     assert called == [None, os.path.abspath(collab_env['p1'].config_path)]
+
+
+def test_mcp_process_and_studio_share_notebook(collab_env):
+    """Two real CLI processes share a notebook with a studio writer, even on non-UTF-8 hosts."""
+    import subprocess
+    from concurrent.futures import ThreadPoolExecutor
+
+    p, nid = collab_env['p1'], collab_env['nb_id']
+    before = len(notebooks.get_notebook(p, nid)['cells'])
+
+    def write(agent):
+        requests = [
+            {'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': agent}}},
+            {'id': 2, 'method': 'tools/call', 'params': ['bad']},
+            {'id': 3, 'method': 'ping'},
+        ]
+        for i in range(6):
+            args = {'notebook': nid, 'kind': 'markdown', 'markdown': f'{agent} • İstanbul 🎧 {i}'}
+            requests.append({'id': i + 4, 'method': 'tools/call', 'params': {'name': 'add_notebook_cell', 'arguments': args}})
+        payload = ''.join(json.dumps(dict(msg, jsonrpc='2.0'), ensure_ascii=False) + '\n' for msg in requests)
+        reply = subprocess.run(
+            [sys.executable, '-m', 'tts_takes', 'mcp', p.config_path],
+            input=payload,
+            encoding='utf-8',
+            capture_output=True,
+            check=True,
+            timeout=45,
+            env={**os.environ, 'PYTHONIOENCODING': 'ascii'},
+        )
+        results = [json.loads(line) for line in reply.stdout.splitlines()]
+        assert len(results) == len(requests)
+        assert results[1]['error']['code'] == -32602 and results[2]['result'] == {}
+        for response in results[3:]:
+            assert json.loads(response['result']['content'][0]['text'])['cell']['by'] == agent
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        workers = [pool.submit(write, name) for name in ('codex', 'claude')]
+        for i in range(6):
+            notebooks.add_cell(p, nid, kind='markdown', data={'markdown': f'you • İstanbul 🎧 {i}'})
+        for worker in workers:
+            worker.result()
+    tc = TestClient(create_app(watch_external=False))
+    cells = tc.get(f'/api/projects/{collab_env["p1_id"]}/notebooks/{nid}').json()['notebook']['cells'][before:]
+    assert len(cells) == len({cell['id'] for cell in cells}) == 18
+    assert {cell['markdown'] for cell in cells} == {
+        f'{a} • İstanbul 🎧 {i}' for a in ('you', 'codex', 'claude') for i in range(6)
+    }
+
+
+def test_create_same_title_and_restore_without_overwrite(collab_env):
+    from concurrent.futures import ThreadPoolExecutor
+
+    p = collab_env['p1']
+    first = notebooks.create_notebook(p, 'New Project')
+    notebooks.delete_notebook(p, first['id'])
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        created = list(pool.map(lambda _: notebooks.create_notebook(p, 'New Project'), range(12)))
+    restored = notebooks.restore_notebook(p, first['id'])
+    assert restored == first
+    assert len({item['id'] for item in [restored, *created]}) == 13
+    for item in created:
+        assert notebooks.get_notebook(p, item['id']) == item
+
+
+def test_docker_mcp_snippets_connect_to_running_studio(collab_env, monkeypatch):
+    monkeypatch.setenv('TTS_DOCKER_CONTAINER', 'test-studio')
+    data = TestClient(create_app(watch_external=False)).get('/api/agents/config').json()
+    args = ['exec', '-i', 'test-studio', 'tts-takes', 'mcp']
+    assert data['command'] == 'docker' and data['args'] == args
+    assert data['env'] == {}
+    snippets = data['snippets']
+    for key in ('claude_code_cli', 'codex_cli'):
+        assert snippets[key].endswith(' -- docker exec -i test-studio tts-takes mcp')
+    assert tomllib.loads(snippets['codex_toml'])['mcp_servers']['tts-takes'] == {'command': 'docker', 'args': args}
+    assert json.loads(snippets['mcp_json'])['mcpServers']['tts-takes'] == {'command': 'docker', 'args': args}

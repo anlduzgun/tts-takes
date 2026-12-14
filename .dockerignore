@@ -1,0 +1,21 @@
+# Send only application sources and manifests to the builder.
+**
+!README.md
+!LICENSE
+!pyproject.toml
+!engine/pyproject.toml
+!engine/src/tts_takes_engine/**
+!src/tts_takes/**
+!web/package.json
+!web/package-lock.json
+!web/tsconfig.json
+!web/vite.config.ts
+!web/index.html
+!web/src/**
+**/__pycache__
+**/*.pyc
+**/.DS_Store
+**/.env*
+**/*.wav
+**/*.onnx
+**/*.safetensors

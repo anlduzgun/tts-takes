@@ -23,6 +23,7 @@ if sys.version_info >= (3, 11):
 else:  # pragma: no cover
     import tomli as tomllib
 
+from .platform_io import exclusive_lock
 from .specs import find
 
 _held = threading.local()  # project locks this thread holds
@@ -145,8 +146,6 @@ class Project:
     def locked(self):
         """The project's lock: one change at a time, from the page, Claude or the terminal. Taking it again inside
         it (in the same thread) is fine."""
-        import fcntl
-
         held = _held.__dict__.setdefault('paths', {})
         key = self.file('.lock')
         if held.get(key):
@@ -156,10 +155,8 @@ class Project:
             finally:
                 held[key] -= 1
             return
-        os.makedirs(self.out, exist_ok=True)
         try:
-            with open(key, 'w') as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
+            with exclusive_lock(key):
                 held[key] = 1
                 try:
                     yield

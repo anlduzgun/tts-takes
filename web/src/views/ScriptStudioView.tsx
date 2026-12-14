@@ -1,5 +1,7 @@
+import { shortcut } from '@/lib/shortcuts'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AudioLines,
   ArrowDown,
   ArrowUp,
   Check,
@@ -150,6 +152,7 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({})
   const [noteEditing, setNoteEditing] = useState<string | null>(null)
 
+  const [details, setDetails] = useState(false)
   const [focusedId, setFocusedId] = useState<string | null>(null)
   const [lastLineId, setLastLineId] = useState<string | null>(null)
   const [tweak, setTweak] = useState<{ lineId: string; name: string } | null>(null)
@@ -655,7 +658,7 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
     const rows = rowsByLine[line.id] || []
     const isEditing = editingLine === line.id
     const maxDur = line.max ?? null
-    const maxSeen = Math.max(0, ...rows.map((n) => lineFiles[n.id]?.dur || 0), maxDur || 0)
+    const maxSeen = Math.max(0, ...rows.map((n) => lineFiles[n.id]?.dur || 0), details ? maxDur || 0 : 0)
     const timeScaleMax = maxSeen > 0 ? maxSeen * 1.05 : undefined
     const overMaxCount = maxDur ? rows.filter((n) => (lineFiles[n.id]?.dur || 0) > maxDur).length : 0
     const takeCount = Object.keys(lineFiles).length
@@ -706,7 +709,7 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
                   />
                   s
                 </label>
-                <Button size="xs" variant="primary" onClick={() => void saveEdit(line)} title="Save (⌘↵)">
+                <Button size="xs" variant="primary" onClick={() => void saveEdit(line)} title={`Save (${shortcut('↵')})`}>
                   Save
                 </Button>
                 <Button size="xs" variant="ghost" onClick={() => setEditingLine(null)}>
@@ -716,26 +719,24 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
             </div>
           ) : (
             <div className="min-w-0 flex-1">
-              <div className="text-[13px] text-[var(--fg)] leading-snug">
+              <div className="text-base text-[var(--fg)] leading-relaxed tracking-tight break-words">
                 <EmphasisText text={line.text} />
               </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-[11px]">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-xs empty:hidden">
                 {picked && lineFiles[picked] ? (
                   <span className="inline-flex items-center gap-1 font-medium text-[var(--local)]">
                     <Check className="w-3 h-3" /> {picked}
                   </span>
-                ) : (
-                  <span className="text-[var(--fg-faint)]">no pick yet</span>
-                )}
-                {maxDur != null && <span className="font-mono tabular-nums text-[var(--fg-muted)]">max {maxDur}s</span>}
+                ) : null}
+                {(details || overMaxCount > 0) && maxDur != null && <span className="font-mono tabular-nums text-[var(--fg-muted)]">max {maxDur}s</span>}
                 {overMaxCount > 0 && (
                   <span className="font-mono tabular-nums text-[var(--warn)]">
                     {overMaxCount} over max
                   </span>
                 )}
-                <span className="font-mono tabular-nums text-[var(--fg-faint)]">
+                {details && <span className="tabular-nums text-[var(--fg-muted)]">
                   {takeCount} take{takeCount === 1 ? '' : 's'}
-                </span>
+                </span>}
                 {hiddenCount > 0 && (
                   <button
                     onClick={() => setShowHidden((p) => ({ ...p, [line.id]: !p[line.id] }))}
@@ -819,7 +820,7 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
               // Agent takes whose parent is on this line: one click to hear before (A) / after (B).
               const parentTrack =
                 parentRec && rec.parent && isAgentAuthor(rec.by) ? lineTrack(project.id, line.id, rec.parent, parentRec) : null
-              const hasOpenCritiques = openCritiques(rec.critiques).length > 0
+              const suggestionCount = openCritiques(rec.critiques).length
               const chips = parentRec
                 ? computeDiffChips(diffSource(parentRec, line.text), diffSource(rec, line.text))
                 : []
@@ -856,7 +857,7 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
                   <button
                     type="button"
                     onClick={() => setNoteEditing(key)}
-                    className="text-left text-[11px] italic text-[var(--fg-muted)] hover:text-[var(--fg)] cursor-pointer truncate max-w-xl"
+                    className="text-left text-xs text-[var(--fg-muted)] hover:text-[var(--fg)] cursor-pointer whitespace-pre-wrap [overflow-wrap:anywhere] max-w-full"
                     title="Edit note"
                   >
                     “{note}”
@@ -882,7 +883,7 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
                 },
                 {
                   key: 'tweak',
-                  label: 'Adjust settings and generate a new take',
+                  label: 'Fork & adjust settings',
                   shortcut: 'F',
                   icon: <GitFork className="w-3.5 h-3.5" />,
                   active: tweak?.lineId === line.id && tweak.name === name,
@@ -966,23 +967,21 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
                         </span>
                       ) : undefined
                     }
-                    footer={
-                      editingNote || note || hasOpenCritiques ? (
-                        <>
-                          {noteEl}
-                          {hasOpenCritiques && (
-                            <AgentCritiques
-                              projectId={project.id}
-                              target={{ line: line.id, variant: name, created: rec.created }}
-                              critiques={rec.critiques}
-                              track={track}
-                              onTryFix={(c, fix) => tryCritiqueFix(line.id, name, c, fix)}
-                              onChanged={() => onReload()}
-                            />
-                          )}
-                        </>
-                      ) : undefined
-                    }
+                    details={details}
+                    seed={rec.seed}
+                    editingNote={editingNote}
+                    note={noteEl}
+                    suggestionCount={suggestionCount}
+                    suggestions={suggestionCount > 0 && (
+                      <AgentCritiques
+                        projectId={project.id}
+                        target={{ line: line.id, variant: name, created: rec.created }}
+                        critiques={rec.critiques}
+                        track={track}
+                        onTryFix={(c, fix) => tryCritiqueFix(line.id, name, c, fix)}
+                        onChanged={() => onReload()}
+                      />
+                    )}
                   />
                   {tweak?.lineId === line.id && tweak.name === name && (
                     <div className="pl-[68px] py-1">
@@ -1022,16 +1021,15 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
             <Badge tone={pickedCount === lines.length && lines.length > 0 ? 'local' : 'neutral'}>
               {pickedCount} / {lines.length} picked
             </Badge>
-            <Badge>
-              {castCount} cast voice{castCount === 1 ? '' : 's'}
-            </Badge>
+            {details && <Badge>{castCount} cast voice{castCount === 1 ? '' : 's'}</Badge>}
           </div>
-          <p className="hidden md:block text-[11px] text-[var(--fg-faint)] mt-0.5">
-            Drag on a waveform to loop or add a note · Shift-click Play to compare · P picks a take
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <Button variant={details ? 'secondary' : 'ghost'} aria-pressed={details} onClick={() => setDetails(v => !v)}
+            title="Compare measurements and settings across takes">
+            <AudioLines size={15} /> Details
+          </Button>
           <Button size="sm" variant="ghost" disabled={pickedCount === 0} onClick={playFullCut} title="Listen to your selected takes in script order">
             <Play className="w-3.5 h-3.5" /> Full Cut
           </Button>
@@ -1215,8 +1213,8 @@ export function ScriptStudioView({ project, onReload, onOpenCast, onToast: _onTo
               Close
             </Button>
             {exportResult && (
-              <Button variant="secondary" onClick={() => void api.revealFs(exportResult.dest)}>
-                <FolderOpen className="w-3.5 h-3.5" /> Reveal in Finder
+              <Button variant="secondary" onClick={() => void api.revealFs(exportResult.dest).catch((e) => toast.error(errMsg(e)))}>
+                <FolderOpen className="w-3.5 h-3.5" /> Open folder
               </Button>
             )}
             <Button variant="primary" disabled={pickedCount === 0} onClick={() => void handleExport()}>

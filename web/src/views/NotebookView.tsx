@@ -1,6 +1,8 @@
+import { alt } from '@/lib/shortcuts'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
+  AudioLines,
   ArrowDown,
   ArrowRight,
   ArrowUp,
@@ -178,7 +180,14 @@ export function NotebookView({
   const [noteEditing, setNoteEditing] = useState<string | null>(null)
 
   const [focusedId, setFocusedId] = useState<string | null>(null)
+  const [details, setDetails] = useState<Record<string, boolean>>({})
   const [lastCellId, setLastCellId] = useState<string | null>(null)
+  const playingCell = useAudioSelector(s => {
+    const source = s.track?.review
+    return s.playing && source?.projectId === project.id && 'cell' in source.target && source.target.notebook === notebook.id
+      ? source.target.cell : null
+  })
+  const currentCell = cells.find(c => c.id === (playingCell ?? lastCellId)) ?? cells.find(c => c.kind === 'synth')
   const [tweak, setTweak] = useState<{ cellId: string; outId: string } | null>(null)
   const [targetPop, setTargetPop] = useState<{ cellId: string; editTargetId?: string } | null>(null)
   const [presetModal, setPresetModal] = useState<{ out: NotebookOutput } | null>(null)
@@ -210,6 +219,7 @@ export function NotebookView({
   useEffect(() => {
     setTweak(null)
     setTargetPop(null)
+    setDetails({})
     setFocusedId(null)
     setCellDrafts({})
     setCellErrors({})
@@ -775,7 +785,7 @@ export function NotebookView({
       playNth: (n, cur) => {
         const cid =
           (cur && outIndex.get(cur)?.cellId) ||
-          lastCellId ||
+          cells.find(c => c.id === lastCellId)?.id ||
           cells.find((c) => c.kind === 'synth' && (rowsByCell[c.id] || []).length)?.id
         if (!cid) return
         const node = (rowsByCell[cid] || [])[n - 1]
@@ -873,7 +883,7 @@ export function NotebookView({
     const isRunning = runs.some(({ job, info }) => isActive(job) && !info.awaiting)
     const err = cellErrors[cell.id]
     const maxDur = cell.max ?? null
-    const maxSeen = Math.max(0, ...rows.map((n) => n.item.dur || 0), maxDur || 0)
+    const maxSeen = Math.max(0, ...rows.map((n) => n.item.dur || 0), details[cell.id] ? maxDur || 0 : 0)
     const timeScaleMax = maxSeen > 0 ? maxSeen * 1.05 : undefined
     const visibleOutIds = new Set(rows.map((r) => r.id))
     const orphanForks = visibleJobs.filter(
@@ -889,8 +899,11 @@ export function NotebookView({
       <section
         key={cell.id}
         id={`nb-cell-${cell.id}`}
+        onFocusCapture={() => setLastCellId(cell.id)}
+        onPointerDownCapture={() => setLastCellId(cell.id)}
         className={cn(
-          'rounded-xl bg-[var(--bg-elevated)] border px-4 py-3 space-y-3 transition-colors',
+          'tt-cell rounded-2xl bg-[var(--bg-elevated)] border p-4 lg:p-5 space-y-3 transition-colors',
+          currentCell?.id === cell.id && 'tt-current',
           isRunning ? 'border-[var(--accent)]/50' : flashCell === cell.id ? 'border-[var(--accent)]/40' : 'border-transparent',
         )}
       >
@@ -910,9 +923,50 @@ export function NotebookView({
             onChange={(e) => patchLocalCell(cell.id, { title: e.target.value })}
             onBlur={() => void commitCell(cell.id)}
             placeholder="Experiment title…"
-            className="bg-transparent text-[13px] font-semibold text-[var(--fg)] focus:outline-none min-w-0 flex-1"
+            className="bg-transparent text-sm font-medium text-[var(--fg-muted)] focus:outline-none min-w-32 flex-1"
           />
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
+            <Button
+              variant={details[cell.id] ? 'secondary' : 'ghost'}
+              aria-pressed={Boolean(details[cell.id])}
+              title="Measurements, duration, auto-play and cell controls"
+              onClick={() => setDetails(prev => ({ ...prev, [cell.id]: !prev[cell.id] }))}
+            >
+              <AudioLines size={15} /> Details
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => void copyCellBrief(cell)}
+              title="Copy brief · this cell, its takes and your notes as Markdown for any agent (Claude Code, Codex, Gemini, Antigravity, Cursor)"
+              aria-label="Copy brief"
+            >
+              <ClipboardCopy size={15} />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className={rows.length < 2 ? 'hidden' : undefined}
+              disabled={rows.length === 0}
+              onClick={() => audioEngine.playQueue(rows.map((r) => makeTrack(r.item)))}
+              title="Play every visible take in order"
+            >
+              <ChevronsRight className="w-3.5 h-3.5" /> Play All
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={isRunning}
+              onClick={() => void handleRunCell(cell.id)}
+              title="Generate takes (⇧↵)"
+            >
+              {isRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              {isRunning ? 'Running…' : 'Run'}
+            </Button>
+          </div>
+        </div>
+        {details[cell.id] && (
+          <div className="flex flex-wrap items-center gap-2 py-1">
             <label className="flex items-center gap-1 text-[11px] text-[var(--fg-muted)] mr-1" title="Target duration in seconds. Longer takes are highlighted.">
               Max
               <input
@@ -946,39 +1000,9 @@ export function NotebookView({
               />
               Auto-play
             </button>
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => void copyCellBrief(cell)}
-              title="Copy brief · this cell, its takes and your notes as Markdown for any agent (Claude Code, Codex, Gemini, Antigravity, Cursor)"
-              aria-label="Copy brief"
-            >
-              <ClipboardCopy className="w-3 h-3" />
-              <span className="hidden lg:inline">Brief</span>
-            </Button>
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={rows.length === 0}
-              onClick={() => audioEngine.playQueue(rows.map((r) => makeTrack(r.item)))}
-              title="Play every visible take in order"
-            >
-              <ChevronsRight className="w-3 h-3" /> Play All
-            </Button>
-            <Button
-              size="xs"
-              variant="primary"
-              disabled={isRunning}
-              onClick={() => void handleRunCell(cell.id)}
-              title="Generate takes (⇧↵)"
-            >
-              {isRunning ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-              {isRunning ? 'Running…' : 'Run ⇧↵'}
-            </Button>
-            {cellHeaderButtons(cell, idx)}
-            {deleteButton(cell)}
+            <div className="ml-auto flex gap-1">{cellHeaderButtons(cell, idx)}{deleteButton(cell)}</div>
           </div>
-        </div>
+        )}
 
         {/* Text */}
         <SmartTextEditor
@@ -987,7 +1011,8 @@ export function NotebookView({
           onBlur={() => void commitCell(cell.id)}
           onRun={() => void handleRunCell(cell.id)}
           max={maxDur}
-          placeholder="Type narration to test across models… [[word]] marks emphasis (⌘E). ⇧↵ runs."
+          placeholder="Type a line to hear it…"
+          details={details[cell.id]}
           textareaRef={(el) => {
             textareaRefs.current[cell.id] = el
           }}
@@ -996,7 +1021,7 @@ export function NotebookView({
         {/* Targets bar + anchored popover */}
         <div className="relative">
           <div className="flex flex-wrap items-center gap-1.5" data-popover-anchor>
-            <span className="text-[11px] text-[var(--fg-muted)] mr-0.5">Voices</span>
+
             {runTargets.map((t) => {
               const eng = engineByName.get(t.engine)
               const isCloud = eng?.provider_type === 'cloud'
@@ -1022,7 +1047,7 @@ export function NotebookView({
                       setTargetPop({ cellId: cell.id, editTargetId: t.id })
                     }}
                     className="font-medium text-[var(--fg)] hover:text-[var(--accent)] cursor-pointer"
-                    title="Edit target (⌥-click duplicates)"
+                    title={`Edit target (${alt}-click duplicates)`}
                   >
                     {t.label}
                   </button>
@@ -1056,6 +1081,15 @@ export function NotebookView({
             >
               <Plus className="w-3 h-3" /> Add voice
             </button>
+            {hiddenCount > 0 && (
+              <button
+                onClick={() => setShowHiddenByCell((p) => ({ ...p, [cell.id]: !showHidden }))}
+                title={showHidden ? 'Hide hidden takes' : 'Show hidden takes'}
+                className="ml-auto flex gap-1 items-center px-2 py-1 text-xs text-[var(--fg-muted)] hover:text-[var(--fg)] cursor-pointer"
+              >
+                {showHidden ? <Eye size={13} /> : <EyeOff size={13} />}{hiddenCount} hidden
+              </button>
+            )}
           </div>
           {targetPop?.cellId === cell.id && (
             <TargetPopover
@@ -1112,22 +1146,7 @@ export function NotebookView({
 
         {/* Take lanes */}
         {(rows.length > 0 || runs.length > 0 || orphanForks.length > 0 || hiddenCount > 0) && (
-          <div className="space-y-0.5">
-            <div className="flex items-center justify-between px-1.5">
-              <span className="font-mono text-[11px] text-[var(--fg-faint)]">
-                {rows.length} take{rows.length === 1 ? '' : 's'}
-                {rows.length > 0 && <span className="ml-3 font-sans text-[var(--fg-muted)]">Drag on a waveform to loop or add a note</span>}
-              </span>
-              {hiddenCount > 0 && (
-                <button
-                  onClick={() => setShowHiddenByCell((p) => ({ ...p, [cell.id]: !showHidden }))}
-                  className="text-[11px] text-[var(--fg-muted)] hover:text-[var(--fg)] cursor-pointer"
-                >
-                  {showHidden ? 'Hide hidden' : `Show ${hiddenCount} hidden`}
-                </button>
-              )}
-            </div>
-
+          <div className="tt-lanes">
             {rows.map((node, i) => {
               const out = node.item
               const parent = out.parent ? outIndex.get(out.parent)?.out : undefined
@@ -1153,7 +1172,7 @@ export function NotebookView({
               const parentHit = out.parent ? outIndex.get(out.parent) : undefined
               // Agent takes with a parent in this cell: one click to hear before (A) / after (B).
               const agentParent = isAgentAuthor(out.by) && parentHit?.cellId === cell.id ? parentHit : undefined
-              const hasOpenCritiques = openCritiques(out.critiques).length > 0
+              const suggestionCount = openCritiques(out.critiques).length
               const editingNote = noteEditing === out.id
               const noteVal = noteDrafts[out.id] ?? out.note ?? ''
               const saveNote = () => {
@@ -1191,7 +1210,7 @@ export function NotebookView({
                   <button
                     type="button"
                     onClick={() => setNoteEditing(out.id)}
-                    className="text-left text-[11px] italic text-[var(--fg-muted)] hover:text-[var(--fg)] cursor-pointer truncate max-w-xl"
+                    className="text-left text-xs text-[var(--fg-muted)] hover:text-[var(--fg)] cursor-pointer whitespace-pre-wrap [overflow-wrap:anywhere] max-w-full"
                     title="Edit note"
                   >
                     “{out.note}”
@@ -1216,7 +1235,7 @@ export function NotebookView({
                 },
                 {
                   key: 'tweak',
-                  label: 'Adjust settings and generate a new take',
+                  label: 'Fork & adjust settings',
                   shortcut: 'F',
                   icon: <GitFork className="w-3.5 h-3.5" />,
                   active: tweak?.outId === out.id,
@@ -1327,26 +1346,24 @@ export function NotebookView({
                         </button>
                       ) : undefined
                     }
-                    footer={
-                      editingNote || out.note || hasOpenCritiques ? (
-                        <>
-                          {noteEl}
-                          {hasOpenCritiques && (
-                            <AgentCritiques
-                              projectId={project.id}
-                              target={{ notebook: notebook.id, cell: cell.id, output: out.id }}
-                              critiques={out.critiques}
-                              track={track}
-                              onTryFix={(c, fix) => tryCritiqueFix(cell.id, out, c, fix)}
-                              onChanged={(critiques) => {
-                                patchOutputLocal(cell.id, out.id, { critiques })
-                                onReloadNotebook()
-                              }}
-                            />
-                          )}
-                        </>
-                      ) : undefined
-                    }
+                    details={Boolean(details[cell.id])}
+                    seed={out.seed}
+                    editingNote={editingNote}
+                    note={noteEl}
+                    suggestionCount={suggestionCount}
+                    suggestions={suggestionCount > 0 && (
+                      <AgentCritiques
+                        projectId={project.id}
+                        target={{ notebook: notebook.id, cell: cell.id, output: out.id }}
+                        critiques={out.critiques}
+                        track={track}
+                        onTryFix={(c, fix) => tryCritiqueFix(cell.id, out, c, fix)}
+                        onChanged={(critiques) => {
+                          patchOutputLocal(cell.id, out.id, { critiques })
+                          onReloadNotebook()
+                        }}
+                      />
+                    )}
                   />
                   {tweak?.outId === out.id && (
                     <div className="pl-[68px] py-1">

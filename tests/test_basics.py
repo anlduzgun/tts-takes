@@ -11,6 +11,23 @@ from tts_takes.audio import gain_for, loudness, trim  # noqa: E402
 from tts_takes.project import parse_script, spoken  # noqa: E402
 
 
+def test_browser_waits_for_studio_ready(monkeypatch):
+    import webbrowser
+
+    from tts_takes import cli, server
+
+    checks = iter([False, False, True])
+    opened = []
+    monkeypatch.setattr(server, 'running', lambda port: next(checks))
+    monkeypatch.setattr(webbrowser, 'open', opened.append)
+    monkeypatch.setattr(cli.time, 'sleep', lambda _: None)
+    cli._open_when_ready(8765, 'http://localhost:8765/projects/demo')
+    assert opened == ['http://localhost:8765/projects/demo']
+    assert list(checks) == []
+    cli._open_when_ready(8765, 'http://localhost:8765/', timeout=0)
+    assert len(opened) == 1
+
+
 def test_script():
     lines = parse_script('# c\n\n[open]  Hello [[there]].\n  Second line. | max 2.5\n[x] [[Lean]] first.\n')
     assert [l['id'] for l in lines] == ['open', '02', 'x']

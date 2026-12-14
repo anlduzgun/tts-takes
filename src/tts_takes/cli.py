@@ -85,6 +85,21 @@ def cmd_generate(a):
         print(f'done. Listen with: tts-takes listen {os.path.relpath(a.config)}')
 
 
+def _open_when_ready(port, url, timeout=60):
+    """Cold imports can take several seconds on a new install. Wait for this studio to answer."""
+    import webbrowser
+
+    from .server import running
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if running(port):
+            webbrowser.open(url)
+            return
+        time.sleep(0.2)
+    print(f'Studio startup is taking longer than expected. Once ready, open {url}', file=sys.stderr)
+
+
 def cmd_listen(a):
     from .projects import pid
     from .server import running, serve
@@ -104,9 +119,8 @@ def cmd_listen(a):
         return
     if not a.no_browser:
         import threading
-        import webbrowser
 
-        threading.Timer(0.9, lambda: webbrowser.open(url)).start()
+        threading.Thread(target=_open_when_ready, args=(a.port, url), daemon=True).start()
     if a.legacy:
         serve(config, a.port)
     else:

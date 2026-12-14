@@ -9,6 +9,7 @@ import soundfile as sf
 
 from . import __version__ as VERSION
 from .audio import gain_for
+from .platform_io import relative_path
 from .project import outdated
 
 
@@ -72,7 +73,7 @@ def export(project, dest=None, apply_gain=False, log=print):
             indent=1,
             ensure_ascii=False,
         )
-    project.store.log('you', 'export', count=len(manifest), dest=os.path.relpath(dest, project.root))
+    project.store.log('you', 'export', count=len(manifest), dest=relative_path(dest, project.root))
     log(f'exported {len(manifest)} of {len(project.lines)} lines to {dest}')
     if missing:
         log('no pick yet for: ' + ' '.join(missing))

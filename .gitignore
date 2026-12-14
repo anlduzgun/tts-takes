@@ -12,3 +12,10 @@ takes/
 web/node_modules/
 web/dist/
 *.tsbuildinfo
+
+# Local projects created by Docker Desktop
+/tts-takes-projects/
+/.env
+
+# Unreleased Windows installer and setup notes
+/.windows-preview/

@@ -118,6 +118,28 @@ def test_run_cell_logs_target_progress(env, fake_synth):
     assert len(notebooks.get_notebook(p, nid)['cells'][0]['outputs']) == 2
 
 
+def test_partial_run_keeps_first_take_and_concurrent_edits(env, fake_synth, monkeypatch):
+    p, nid = _lab(env)
+    cid = notebooks.get_notebook(p, nid)['cells'][0]['id']
+    notebooks.update_cell(p, nid, cid, {'text': 'First version', 'targets': [_target('t1'), _target('t2')]})
+    synth = notebooks.synth_single
+
+    def run(*args, **kw):
+        if fake_synth:
+            raise SystemExit('second engine failed')
+        notebooks.update_cell(p, nid, cid, {'text': 'Next version'})
+        return synth(*args, **kw)
+
+    monkeypatch.setattr(notebooks, 'synth_single', run)
+    with pytest.raises(SystemExit, match='second engine failed'):
+        notebooks.run_cell(p, nid, cid, by='codex')
+    cell = notebooks.get_notebook(p, nid)['cells'][0]
+    assert cell['text'] == 'Next version'
+    (output,) = cell['outputs']
+    assert output['by'] == 'codex' and output['target_id'] == 't1' and output['source_text'] == 'First version'
+    assert os.path.isfile(p.file(output['file']))
+
+
 def test_notebook_soft_delete_and_restore(env):
     p, nid = _lab(env)
     notebooks.delete_notebook(p, nid)
@@ -176,6 +198,22 @@ def test_restore_routes(env):
     r = tc.post(f'/api/projects/{pid}/notebooks/{nid}/restore')
     assert r.status_code == 200 and r.json()['notebook']['id'] == nid
     assert tc.post(f'/api/projects/{pid}/notebooks/{nid}/restore').status_code == 404
+
+
+def test_preview_with_isolated_engine_without_project(env, monkeypatch):
+    from unittest.mock import Mock
+
+    from tts_takes import generate, models
+
+    engine = Mock(python=str(env / 'isolated' / 'bin' / 'python'))
+    engine.call.side_effect = [{'fresh': False}, {'duration': 1, 'seconds': 0.1, 'note': None}]
+    monkeypatch.setattr(generate, 'engine_process', lambda project, name: engine)
+    monkeypatch.setattr(models, 'ensure', Mock())
+    logs = []
+    generate.run_engine(None, 'kokoro', [{'label': 'preview'}], logs.append)
+    assert engine.python in logs[0]
+    assert [call.args[0] for call in engine.call.call_args_list] == ['load', 'synth']
+    engine.connect.return_value.close.assert_called_once()
 
 
 def test_audition_cache(env, fake_synth):
@@ -377,6 +415,7 @@ def test_hub_engines_cached_but_running_state_live(env, monkeypatch):
     assert built == [1, 1, 1]
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='Shared Unix engine daemon')
 def test_running_reports_rss(tmp_path, monkeypatch):
     from tts_takes import engine_client
 
@@ -497,8 +536,8 @@ def test_chatterbox_inference_mode_and_lazy_watermarker(monkeypatch, tmp_path):
     )
     own = Watermarker()
     models = [
-        types.SimpleNamespace(sr=24000, generate=generate, watermarker=own),
-        types.SimpleNamespace(sr=24000, generate=generate),  # a Chatterbox without a watermarker of its own
+        types.SimpleNamespace(sr=24000, generate=generate, conds='builtin', watermarker=own),
+        types.SimpleNamespace(sr=24000, generate=generate, conds='builtin'),  # a Chatterbox without a watermarker of its own
     ]
     tts = types.SimpleNamespace(ChatterboxTTS=types.SimpleNamespace(from_local=lambda path, dev: models.pop(0)))
     monkeypatch.setitem(sys.modules, 'torch', torch)
@@ -528,6 +567,18 @@ def test_chatterbox_inference_mode_and_lazy_watermarker(monkeypatch, tmp_path):
 
     y2, _ = eng.synth('Hello.', {**settings, 'deepen': 0.9}, 7)
     assert len(y2) > len(y) and seen['marked'] == 1 and seen['perth'] == 0 and seen['mps_empty'] == 2
+
+    # The real model keeps the previous audio prompt until the adapter restores its original conditioning.
+    def generate_with_reference(text, **kw):
+        if kw['audio_prompt_path']:
+            eng.model.conds = kw['audio_prompt_path']
+        return generate(text, **kw)
+
+    eng.model.generate = generate_with_reference
+    eng.synth('Hello.', {**settings, 'ref': 'sample.wav'}, 7)
+    assert eng.model.conds == 'sample.wav'
+    eng.synth('Hello.', {**settings, 'ref': None}, 7)
+    assert eng.model.conds == 'builtin'
 
     # without one of its own, a watermarker is made only when `deepen` needs it, and only once
     eng2 = engine()

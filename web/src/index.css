@@ -212,3 +212,53 @@ body,
 ::-webkit-scrollbar-thumb:hover {
   background: var(--fg-faint);
 }
+
+/* Listening surfaces. Only the active cell and current take use the accent. */
+:root { --wave-base: #909ab6; }
+.dark { --wave-base: #717d9d; }
+.tt-cell {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--bg-elevated) 55%, var(--bg));
+  transition: background-color .2s, box-shadow .2s;
+}
+.tt-cell.tt-current {
+  background: var(--bg-elevated);
+  box-shadow: 0 3px 14px rgb(18 24 52 / .045), inset 3px 0 var(--accent);
+}
+button.border-transparent { border-color: transparent; }
+.tt-narration { display:grid; font-size:clamp(17px,1.52vw,22px); line-height:1.52; letter-spacing:-.016em; }
+.tt-narration > * {
+  grid-area:1 / 1;
+  display:block;
+  background:transparent;
+  border:0;
+  min-width:0;
+  padding:6px 4px;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  color:var(--fg);
+  font:inherit;
+  letter-spacing:inherit;
+  border-radius:6px;
+}
+.tt-narration textarea:focus { box-shadow:0 0 0 2px var(--accent-soft); }
+.tt-narration textarea:not(:focus):has(+ .tt-copy) { opacity:0; }
+.tt-narration textarea:focus + .tt-copy { visibility:hidden; }
+.tt-copy { pointer-events:none; }
+.tt-copy em { font-style:normal; text-decoration:underline 2px var(--accent); text-underline-offset:4px; }
+.tt-lanes > [data-take-id] {border-top:1px solid color-mix(in srgb, var(--border) 61%, transparent);border-radius:0}
+.tt-lanes > [data-take-id]:first-of-type {margin-top:16px}
+.tt-playing {background:var(--accent-soft);box-shadow:inset 3px 0 var(--accent)}
+.tt-playing .tt-wave {background:transparent}
+.tt-measurements {display:flex;flex-wrap:wrap;gap:4px 16px;padding:5px 0 5px 80px;font-size:12px;color:var(--fg-muted);font-variant-numeric:tabular-nums;}
+[data-action=agent] {color:var(--accent)}
+[data-action=star][aria-pressed=true] {background:var(--warn-soft)}
+@keyframes tt-star-pop {0% {transform:scale(.85)} 55% {transform:scale(1.32) rotate(-10deg)} 100% {transform:scale(1)}}
+@keyframes tt-wave-in {from {transform:scaleY(.12)} to {transform:scaleY(1)}}
+@media (prefers-reduced-motion:no-preference) {
+  [data-action=star][aria-pressed=true] > svg {animation:tt-star-pop .25s ease-out}
+  .tt-wave canvas {animation:tt-wave-in .32s cubic-bezier(.2,.85,.3,1)}
+}
+@container (max-width:719px) {
+  .tt-measurements {padding-left:4px}
+}

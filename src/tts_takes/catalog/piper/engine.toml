@@ -19,7 +19,7 @@ cloning = false
 style_prompt = false
 multi_speaker = false
 watermark = "None"
-homepage = "https://github.com/rhasspy/piper"
+homepage = "https://github.com/OHF-Voice/piper1-gpl"
 tags = ["fast", "cpu", "onnx", "turkish"]
 
 [capabilities]

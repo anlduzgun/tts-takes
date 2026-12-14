@@ -2,7 +2,7 @@
 
 Synthesizes speech via the Gemini API `generateContent` endpoint with `responseModalities: ["AUDIO"]`.
 Uses Python stdlib HTTP + NumPy/SoundFile so it works out of the box with zero extra heavyweight installs.
-API keys are read from environment variables (`GEMINI_API_KEY`, `GOOGLE_API_KEY`) or macOS Keychain via `tts_takes.secrets`.
+API keys are read from environment variables (`GEMINI_API_KEY`, `GOOGLE_API_KEY`) or local key storage via `tts_takes.secrets`.
 """
 
 import base64

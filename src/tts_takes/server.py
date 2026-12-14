@@ -47,9 +47,11 @@ def engines_info(project):
 
 def ref_choices(project):
     """Reference clips on offer: ones made from Kokoro voices, and .wav files in the project folder or its refs/."""
-    out = [''] + sorted('kokoro:' + os.path.basename(f)[:-4] for f in glob.glob(project.file('refs', '*@*.wav')))
+    out = [''] + sorted(
+        'kokoro:' + os.path.basename(f)[:-4] for f in glob.glob(os.path.join(glob.escape(project.file('refs')), '*@*.wav'))
+    )
     for pat in ('*.wav', os.path.join('refs', '*.wav')):
-        out += sorted(os.path.relpath(f, project.root) for f in glob.glob(os.path.join(project.root, pat)))
+        out += sorted(os.path.relpath(f, project.root) for f in glob.glob(os.path.join(glob.escape(project.root), pat)))
     for t in project.takes.values():
         r = t['settings'].get('ref')
         if r and r not in out:

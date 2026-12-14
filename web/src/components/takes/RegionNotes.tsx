@@ -10,26 +10,26 @@ import { Button, Input, Modal, Textarea } from '@/components/ui'
 
 type Draft = AppEventMap['tts:region-note']
 
-export function AddRegionNote({ track, start, end }: { track: ActiveTrack; start: number; end: number }) {
+export function AddRegionNote({ track, start, end, compact }: { track: ActiveTrack; start: number; end: number; compact?: boolean }) {
   if (!track.review) return null
   return (
     <Button
       size="xs"
-      variant="primary"
+      variant={compact ? 'ghost' : 'primary'}
+      aria-label={compact ? 'Add a note to the selected range' : undefined}
       title="Write a note about this selection (N)"
       onClick={() => emitApp('tts:region-note', { track, range: { start_s: start, end_s: end, text: '' } })}
     >
-      <MessageSquarePlus size={14} /> Add note
+      <MessageSquarePlus size={14} />{!compact && 'Add note'}
     </Button>
   )
 }
 
-export function RegionNotes({ track, blind }: { track: ActiveTrack; blind?: boolean }) {
-  const hideAuthors = Boolean(blind || track.blind)
+export function RegionNotes({ track, expanded, marker }: { track: ActiveTrack; expanded: boolean; marker: string | null }) {
   const start = useAudioSelector((s) => s.track?.id === track.id ? s.loopStart : null)
   const end = useAudioSelector((s) => s.track?.id === track.id ? s.loopEnd : null)
   const selected = start !== null && end !== null
-  if (!selected && !track.regions?.length) return null
+  if (!selected && (!expanded || !track.regions?.length)) return null
   return (
     <div className="space-y-1 mt-1 mb-1 text-xs">
       {selected && (
@@ -39,8 +39,8 @@ export function RegionNotes({ track, blind }: { track: ActiveTrack; blind?: bool
           <Button size="xs" variant="ghost" title="Clear selection (Esc)" onClick={audioEngine.clearLoop}>Clear</Button>
         </div>
       )}
-      {track.regions?.map((r) => (
-        <div className="flex items-start gap-2" key={r.id}>
+      {expanded && track.regions?.map((r) => (
+        <div className={'flex flex-wrap items-start gap-2 rounded-md px-1 ' + (r.id === marker ? 'bg-[var(--warn-soft)]' : '')} key={r.id}>
           <button
             className="flex shrink-0 items-center gap-1 h-6 px-1.5 bg-[var(--warn-soft)] rounded text-[var(--warn)] font-mono text-[11px] cursor-pointer hover:brightness-110"
             onClick={() => audioEngine.selectRange(track, r.start_s, r.end_s)}
@@ -48,7 +48,7 @@ export function RegionNotes({ track, blind }: { track: ActiveTrack; blind?: bool
           >
             <Play size={11} /> {formatTime(r.start_s)}–{formatTime(r.end_s)}
           </button>
-          {!hideAuthors && r.by && isAgentAuthor(r.by) && (
+          {r.by && isAgentAuthor(r.by) && (
             <span
               title={`Note by ${formatAgentLabel(r.by)} (agent)`}
               className="shrink-0 mt-1 inline-flex items-center gap-0.5 px-1 rounded text-[10px] font-medium leading-4 bg-[var(--accent-soft)] text-[var(--accent)]"
@@ -57,7 +57,7 @@ export function RegionNotes({ track, blind }: { track: ActiveTrack; blind?: bool
             </span>
           )}
           <button
-            className="inline-flex items-start gap-2 min-w-0 py-1 text-left text-[var(--fg-muted)] hover:text-[var(--fg)] cursor-pointer"
+            className="inline-flex flex-1 basis-32 items-start gap-2 min-w-0 py-1 text-left text-[var(--fg-muted)] hover:text-[var(--fg)] cursor-pointer"
             onClick={() => emitApp('tts:region-note', { track, range: r })}
             title="Edit this note or adjust its timing"
           >

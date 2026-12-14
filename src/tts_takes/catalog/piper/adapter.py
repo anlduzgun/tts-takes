@@ -1,4 +1,4 @@
-"""Piper (rhasspy/piper, MIT) through piper-tts: small ONNX voices that read instantly on the CPU.
+"""Piper (OHF-Voice/piper1-gpl) through piper-tts: small ONNX voices that read instantly on the CPU.
 
 One `<voice>.onnx` model and its `<voice>.onnx.json` config per voice, in the engine's model folder; every voice found
 there is offered. Has no seed: the same settings give the same reading every time. Works with piper-tts 1.2 (whose

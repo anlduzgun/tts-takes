@@ -2,7 +2,7 @@
 name = "qwen3-tts"
 title = "Qwen3-TTS (MLX)"
 adapter = "adapter:Qwen3TTSEngine"
-about = """Alibaba's open-weight Qwen3-TTS through mlx-audio, for Apple Silicon Macs only (MLX does not run elsewhere).
+about = """Alibaba's open-weight Qwen3-TTS through mlx-audio. This adapter requires a Mac with Apple Silicon.
 Nine built-in speakers in ten languages, and a natural-language style prompt that directs the delivery; the VoiceDesign
 model makes a new voice from a description instead. Turkish is not an official language yet."""
 languages = ["en", "zh", "ja", "ko", "de", "fr", "es", "it", "pt", "ru"]
@@ -31,6 +31,7 @@ reference_from = false
 style_prompt = true
 
 [runtime]
+requires_apple_silicon = true
 kind = "python"
 python = "3.11"
 packages = ["mlx-audio>=0.2.0"]

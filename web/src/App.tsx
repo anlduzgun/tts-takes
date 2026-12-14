@@ -1,3 +1,4 @@
+import { shortcut } from '@/lib/shortcuts'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
@@ -649,9 +650,9 @@ export function App() {
         {
           id: 'project:reveal',
           group: 'Project',
-          label: 'Open project folder in Finder',
+          label: 'Open project folder',
           hint: project.short_root,
-          keywords: 'reveal finder files',
+          keywords: 'reveal finder files file manager',
           icon: <FolderOpen className={ic} />,
           run: () => void api.revealFs(project.root).catch((e: Error) => toast.error(e.message)),
         },
@@ -806,7 +807,7 @@ export function App() {
             <span className="inline-flex items-center gap-1.5">
               <Search className="w-3 h-3" /> Jump to…
             </span>
-            <Kbd>⌘K</Kbd>
+            <Kbd>{shortcut('K')}</Kbd>
           </button>
 
           <div
@@ -822,14 +823,13 @@ export function App() {
                   ? `In memory: ${loadedEngines.map((e) => e.title).join(', ')}. Open Model Hub`
                   : 'Open Model Hub'
               }
-              className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-xs leading-none text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--bg-subtle)] cursor-pointer"
             >
-              <Cpu className="w-3 h-3 text-[var(--local)]" />
-              <span className="font-mono tabular-nums">{localInstalledCount}</span> local
+              <Cpu className="block size-3.5 shrink-0 text-[var(--local)]" aria-hidden />
+              <span className="tabular-nums">{localInstalledCount} local</span>
               {loadedEngines.length > 0 && (
-                <span className="text-[var(--local)]">
-                  · <span className="font-mono tabular-nums">{loadedEngines.length}</span> loaded
-                  {loadedMb != null && <span className="font-mono tabular-nums"> · {formatMemory(loadedMb)}</span>}
+                <span className="text-[var(--local)] tabular-nums">
+                  · {loadedEngines.length} loaded{loadedMb != null && ' · ' + formatMemory(loadedMb)}
                 </span>
               )}
             </button>
@@ -883,14 +883,14 @@ export function App() {
       {/* BODY */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* LEFT SIDEBAR (Workspace tab) */}
-        {topNav === 'workspace' && (
-          <aside className="w-60 shrink-0 border-r border-[var(--border)] bg-[var(--bg-elevated)] flex flex-col min-h-0">
+        {topNav === 'workspace' && activeProjectId && (
+          <aside className="w-48 lg:w-60 shrink-0 border-r border-[var(--border)] bg-[var(--bg-elevated)] flex flex-col min-h-0">
             {/* Project switcher */}
             <div className="p-2.5 flex items-center gap-1">
               <button
                 onClick={() => openPalette('projects')}
                 className="flex-1 min-w-0 flex items-center justify-between gap-2 h-8 pl-2.5 pr-1.5 rounded-lg hover:bg-[var(--bg-subtle)] cursor-pointer text-left"
-                title="Switch project (⌘K)"
+                title={`Switch project (${shortcut('K')})`}
               >
                 <span className="flex items-center gap-1.5 min-w-0">
                   <span className={cn('text-[13px] font-semibold truncate', currentProjectName ? 'text-[var(--fg)]' : 'text-[var(--fg-muted)]')}>
@@ -898,7 +898,7 @@ export function App() {
                   </span>
                   <ChevronsUpDown className="w-3 h-3 shrink-0 text-[var(--fg-faint)]" />
                 </span>
-                <Kbd>⌘K</Kbd>
+                <Kbd>{shortcut('K')}</Kbd>
               </button>
               <button
                 onClick={() => setNewProjectOpen(true)}
@@ -996,15 +996,11 @@ export function App() {
                     ))}
                   </div>
                 </>
-              ) : activeProjectId ? (
+              ) : (
                 <div className="space-y-2 px-1.5 pt-1">
                   <div className="tt-shimmer h-3 rounded w-2/3" />
                   <div className="tt-shimmer h-3 rounded w-1/2" />
                   <div className="tt-shimmer h-3 rounded w-3/5" />
-                </div>
-              ) : (
-                <div className="text-xs text-[var(--fg-muted)] px-1.5 leading-relaxed">
-                  Pick a project with <Kbd>⌘K</Kbd>, create a new one, or try a line in Quick Lab.
                 </div>
               )}
             </div>
@@ -1014,7 +1010,7 @@ export function App() {
                 <button
                   onClick={() => void api.revealFs(project.root).catch((e: Error) => toast.error(e.message))}
                   className="hover:text-[var(--fg)] truncate block w-full text-left cursor-pointer"
-                  title={`Open ${project.root} in Finder`}
+                  title={`Open ${project.root}`}
                 >
                   {project.short_root}
                 </button>
@@ -1052,13 +1048,9 @@ export function App() {
 
           {topNav === 'workspace' && !activeProjectId && (
             /* HOME: Quick Lab + first-run onboarding + recent projects */
-            <div className="max-w-3xl mx-auto px-6 py-10 space-y-8">
-              <div className="space-y-1.5">
-                <h1 className="text-xl font-semibold tracking-tight text-[var(--fg)]">Quick Lab</h1>
-                <p className="text-xs text-[var(--fg-muted)] leading-relaxed">
-                  Hear any line across your engines side by side, level-matched. Results land in a scratch notebook you can keep.
-                </p>
-              </div>
+            <div className="max-w-3xl mx-auto px-5 pt-12 lg:pt-20 pb-10 space-y-8">
+              <h1 className="text-2xl font-semibold tracking-tight text-[var(--fg)]">Quick Lab</h1>
+              {!globalsLoaded && <div aria-label="Loading voices" className="tt-shimmer h-40 rounded-2xl" />}
 
               {globalsLoaded && readyEngines.length === 0 && (
                 <Onboarding
@@ -1071,8 +1063,8 @@ export function App() {
               )}
 
               <QuickLabPrompt
-                readyCount={readyEngines.length}
-                readyNames={readyEngines.map((e) => e.title.replace(/\s*\(.*\)$/, ''))}
+                engines={readyEngines}
+                onOpenHub={() => setTopNav('hub')}
                 onLaunched={(res) => void onQuickLabLaunched(res)}
                 onError={(m) => toast.error(m)}
               />
@@ -1089,9 +1081,9 @@ export function App() {
                     </Button>
                   </div>
                 </div>
-                {projects.length === 0 ? (
+                {projects.length === 0 ? globalsLoaded && (
                   <div className="text-xs text-[var(--fg-muted)] rounded-xl bg-[var(--bg-subtle)]/50 px-4 py-3">
-                    No projects yet. Quick Lab works without one; create a project when you want a script and exports.
+                    Your first project will appear here.
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1100,6 +1092,7 @@ export function App() {
                       return (
                         <div
                           key={p.id}
+                          title={p.folder}
                           role={p.error ? undefined : 'button'}
                           tabIndex={p.error ? undefined : 0}
                           onClick={() => !p.error && selectProject(p.id)}
@@ -1141,13 +1134,10 @@ export function App() {
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] font-mono text-[var(--fg-faint)] truncate" title={p.folder}>
-                            {p.folder}
-                          </div>
+                          {p.error && <div className="text-xs text-[var(--fg-muted)] truncate">{p.folder}</div>}
                           {!p.error && (
                             <div className="text-[11px] text-[var(--fg-muted)]">
-                              {p.notebook_count ?? 0} notebooks · {p.cast_count ?? 0} voices
-                              {p.updated_text ? ` · ${p.updated_text}` : ''}
+                              {p.notebook_count ?? 0} notebook{p.notebook_count !== 1 && 's'} · {p.cast_count ?? 0} voice{p.cast_count !== 1 && 's'}
                             </div>
                           )}
                         </div>

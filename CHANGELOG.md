@@ -2,6 +2,26 @@
 
 ## Unreleased (0.5.0 — Audio Lab v2)
 
+- **Platforms.** Tested on macOS and Linux. Windows support is in development.
+- **Linux desktop.** Open project, model and export folders from Studio. Shortcut hints follow your keyboard.
+  Model Hub explains where cloud keys are saved and only offers Qwen3 MLX setup on Apple Silicon.
+- **First launch.** Wait for the local studio to respond before opening the browser.
+- **Notebook reliability.** Keep successful outputs when a later voice fails. Allocate notebook names under the
+  project lock, preserve restorable names, and find audio and references in folders with square brackets.
+- **Agent checks.** MCP uses UTF-8 pipes, rejects malformed parameters without closing the session,
+  and has concurrent writer tests.
+
+- **Listening in the studio.** Narration and aligned waveforms lead each cell. Open **Details** to compare timing,
+  loudness, pitch, seeds and settings. Click a colored marker to read its note, or drag to add a note beside a range.
+  The player appears when you select audio. Toggle **Match loudness** directly in the player or press **L**.
+- **Voice selection.** Add voice offers Single voice, Multiple voices and Variations. Chatterbox lists its built-in
+  voice, project clips and available Kokoro references. Switching back to the built-in voice clears the prior prompt.
+- **Model Hub.** Details now groups specifications into labeled rows. Piper links to OHF-Voice/piper1-gpl,
+  including on installations with older catalog metadata. The local engine count aligns with its icon.
+- **Quick Lab and Model Hub.** Choose engines before generating a line. Local engines start selected and cloud
+  engines require both consent and selection. **Preview** plays a sample with a ready engine. Fixed previews for
+  engines running in their own Python environment without a project.
+
 - **Work with any agent: you decide, the agent proposes.** `tts-takes mcp` without a config serves every project in
   `~/.tts-takes/projects.toml`. Every tool takes an optional `project` (id, folder, config path or title). Connect it
   once from **Settings → Agents & MCP** (`⌘K` → *Agents & MCP Setup*), which has ready-to-copy setup for Claude Code,
@@ -12,7 +32,7 @@
   writes a padded excerpt to `<out>/.slices/` for audio-capable tools. `listening_notes` now includes absolute audio
   paths, measurements, settings, author and critiques. Agents never use a cloud engine without your consent.
 - **Agent critiques and candidate takes.** Agents can leave structured critiques on a notebook output or script take
-  (`critiques[]`: summary, optional time range, suggested settings/text/engine). They appear under the take: **Try
+  (`critiques[]`: summary, optional time range, suggested settings/text/engine). Open the sparkles beside a take to see suggestions. **Try
   fix** forks it with the suggestion and marks the critique applied, and **×** dismisses it. Takes and region notes
   made by an agent show the agent's name, and agent takes show the agent's reason for making them. **Compare with
   parent (A/B)** plays the agent's take against the take it came from. **Copy brief** on a notebook cell or script line
@@ -25,14 +45,14 @@
 - **Timed listening notes.** Drag on a notebook output or script take, then press `N` to add feedback. Replay a saved range, edit its text or timing, or remove it. Notes follow the recording when promoted to the script. The MCP tool `listening_notes` returns feedback with audio paths and timestamps.
 - **One model store, one-click setup.** New model files go to `~/.tts-takes/models/<engine>/`. You can change the folder in **Settings → Model Storage** or with `TTS_TAKES_MODELS_DIR`. Files downloaded by earlier versions (`~/.cache/tts-takes/kokoro`, Chatterbox in the Hugging Face cache) are found and reused, never downloaded again. **Download & Install** in Model Hub makes the environment and downloads the weights in one job with live progress, and **Cancel** stops it without leaving partial files. Model Hub and Settings show each engine's real disk use (weights and environment) and can delete the weights or uninstall everything. New endpoints: `POST /api/hub/engines/{name}/setup`, `POST /api/jobs/{id}/cancel`, `DELETE /api/hub/engines/{name}/weights`, `DELETE /api/hub/engines/{name}?include_weights=true` and `GET /api/hub/storage`.
 - **Two more local engines.** **Piper TTS (ONNX)** (`piper`) has native Turkish and English voices that run instantly on CPU, with a ~126 MB starter set. **Qwen3-TTS (MLX)** (`qwen3-tts`) is for Apple Silicon and has preset speakers, natural-language style prompts and VoiceDesign models. Both replace their former preview-only entries in the comparison list. Voice lists for both come from disk or the adapter's own list, so no engine process is started.
-- **Simpler review controls.** Larger quick actions and a labeled menu give the waveform more space. The player identifies the actual take and voice, shows A/B only for a distinct pair, and groups loudness and alignment controls under Playback. Cloud keys live in Model Hub and language coverage is presented consistently across engines.
+- **Simpler review controls.** Larger quick actions and a labeled menu give the waveform more space. The player identifies the actual take and voice, shows A/B only for a distinct pair, and offers one-click loudness matching. Cloud keys live in Model Hub and language coverage is presented consistently across engines.
 
 - **Audio Lab Studio (`web/` + FastAPI backend):** Replaced the legacy single-file HTML view with a local React + TypeScript + Tailwind + interactive waveform studio served directly on `http://localhost:8765` by `tts-takes listen` (keep `--legacy` for the old HTML page). Includes dark/light studio theme, Web Audio BS.1770 LUFS level-matched playback, instant A/B slot toggle (`B`), and real-time SSE job & install progress.
 - **Model & Provider Hub:** Unified comparison view (Cards + Comparison Matrix) for open-source local models (parameter count, disk size, RAM, Apple Silicon speed, languages, cloning, license) and cloud TTS providers, with explicit user-confirmed 1-click engine install, weight downloads, RAM stop controls, and in-hub voice auditions.
 - **Google AI Studio (Gemini TTS) ready out of the box:** Builtin `gemini-tts` adapter (`catalog/gemini-tts/`) supporting `gemini-2.5-flash-preview-tts`, `gemini-2.5-pro-preview-tts`, `gemini-3.8-flash-tts`, and `gemini-3.8-flash-lite-tts` with all 30 prebuilt voices, natural-language style direction prompts, live connection verification, and secure API key storage via macOS Keychain or `GEMINI_API_KEY` (never written into project folders).
 - **Jupyter-style Audio Notebooks (`notebooks/*.lab.json`):** Cell-based experimentation (`Markdown`, multi-model `Synthesis` with `Shift+Enter`, and `A/B Blind Arena`), interactive waveforms, inline `Tweak & Fork`, reusable Global Voice Presets (`~/.tts-takes/presets.json`), and 1-click **Promote to Script**.
 - **Zero-TOML project & file management:** Guided New Project wizard, local folder browser, visual Voice Cast (`[[takes]]`) editor, drag-and-drop Reference Audio (`refs/`) uploader, Play Full Cut preview, and custom export folder picker with Reveal in Finder.
-- **Instrument-grade UX overhaul (Antigravity + Claude Code Opus):** High-DPI `<canvas>` waveforms with zero 60fps React re-renders, shared time-axis stacked take lanes (with internal pauses, unified `max` dashed line, nested lineage tree, and live setting-diff chips), dual-`AudioBuffer` 8 ms gapless A/B crossfade with `Align %` and drag-to-loop region, always-visible waveform Transport Bar with live applied-gain readout (`+dB`), `Quick Lab` single-step home prompt (`POST /api/scratch/run`), anchored inline Target Popover with Voice Sweep, inline Tweak Drawer, truly blind shuffled A/B Arena, roving keyboard focus (`J/K`, `1-9`, `P`, `S`, `H`, `F`, `R`, `B`, `L`, `?`), `⌘K` Command Palette, 6-second Undo bars with `.trash` soft-delete restore, and 3-section Model Hub with unticked-by-default cloud consent.
+- **Instrument-grade UX overhaul (Antigravity + Claude Code Opus):** High-DPI `<canvas>` waveforms with zero 60fps React re-renders, shared time-axis stacked take lanes (with internal pauses, unified `max` dashed line, nested lineage tree, and live setting-diff chips), dual-`AudioBuffer` 8 ms gapless A/B crossfade with relative alignment and drag-to-loop region, waveform Transport Bar during review with live applied-gain readout (`+dB`), `Quick Lab` single-step home prompt (`POST /api/scratch/run`), anchored inline Target Popover with Multiple voices and Variations, inline Tweak Drawer, truly blind shuffled A/B Arena, roving keyboard focus (`J/K`, `1-9`, `P`, `S`, `H`, `F`, `R`, `B`, `L`, `?`), `⌘K` Command Palette, 6-second Undo bars with `.trash` soft-delete restore, and 3-section Model Hub with unticked-by-default cloud consent.
 - **Performance & RAM stabilization (Antigravity + Claude Code Fable):** Fixed Chatterbox Apple Silicon MPS memory leak (`torch.inference_mode()`, tensor release, `gc.collect()`, `torch.mps.empty_cache()`, single reused PerthNet watermarker), eliminated per-request Hugging Face subprocesses and Kokoro daemon spawns when loading Model Hub/projects (disk snapshot check + stdlib `zipfile` voice listing + 5 s TTL cache), reduced default engine idle timeout to 180 s, added live engine RSS MB pill + 1-click Unload in the top bar, added `ETag`/`304`/1h audio caching without re-parsing `Project()` per byte-range chunk, and separated `<Sparkles>` generate icons from `<Play>` audio playback icons.
 
 ## 0.4.0

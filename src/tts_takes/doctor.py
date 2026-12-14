@@ -136,7 +136,7 @@ def doctor(config_path):
 def mcp_command():
     """How to start `tts-takes` from an MCP client: (command, args before `mcp`). The tts-takes next to this Python
     first, then the one on PATH, else this Python with `-m tts_takes`."""
-    exe = os.path.join(os.path.dirname(sys.executable), 'tts-takes')
+    exe = os.path.join(os.path.dirname(sys.executable), 'tts-takes.exe' if os.name == 'nt' else 'tts-takes')
     if os.path.exists(exe):
         return exe, []
     found = shutil.which('tts-takes')

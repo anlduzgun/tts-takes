@@ -2,6 +2,7 @@
 MCP server: the command, ready-to-paste snippets per client, and what the agent can do there."""
 
 import json
+import os
 import shlex
 
 from fastapi import APIRouter
@@ -42,9 +43,14 @@ def _mcp_json(command, args, env):
 
 
 def agents_config():
-    command, prefix = doctor.mcp_command()
-    args = [*prefix, 'mcp']
-    env = doctor.mcp_env()
+    container = os.environ.get('TTS_DOCKER_CONTAINER')
+    if container:
+        # The MCP client runs on the host. Use stdin without a TTY and inherit the studio's environment.
+        command, args, env = 'docker', ['exec', '-i', container, 'tts-takes', 'mcp'], {}
+    else:
+        command, prefix = doctor.mcp_command()
+        args = [*prefix, 'mcp']
+        env = doctor.mcp_env()
     cli = _cli(command, args)
     try:
         count = len(projects.load())

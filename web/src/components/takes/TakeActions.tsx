@@ -3,7 +3,7 @@ import { useId, useRef } from 'react'
 import { cn, Kbd } from '@/components/ui'
 import type { TakeLaneAction } from './TakeLaneRow'
 
-const quick = ['star', 'pick', 'note', 'tweak', 'win', 'rm']
+const quick = ['star', 'pick', 'note', 'agent', 'win', 'rm']
 const tones = {
   default: 'text-[var(--fg-muted)] hover:text-[var(--fg)]',
   accent: 'text-[var(--accent)]',
@@ -34,7 +34,9 @@ export function TakeActions({ actions, onFocus }: { actions: TakeLaneAction[]; o
           a.onClick(e)
         }}
         aria-label={a.label}
-        aria-pressed={a.key === 'note' ? undefined : a.active}
+        aria-pressed={a.key === 'note' || a.key === 'agent' ? undefined : a.active}
+        aria-expanded={a.key === 'note' || a.key === 'agent' ? a.active : undefined}
+        data-action={a.key}
         title={inline ? undefined : hint}
         className={cn(
           'relative inline-flex items-center rounded-md hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
@@ -46,7 +48,7 @@ export function TakeActions({ actions, onFocus }: { actions: TakeLaneAction[]; o
         {a.icon}
         {inline ? (
           <span aria-hidden className="pointer-events-none absolute bottom-full right-0 mb-1 hidden whitespace-nowrap rounded-md px-2 py-1.5 bg-[var(--fg)] text-[var(--bg)] shadow-lg text-[11px] z-20 group-hover/action:block group-focus-visible/action:block">
-            {a.key === 'tweak' ? 'Fork · ' : ''}{hint}
+            {hint}
           </span>
         ) : (
           <>

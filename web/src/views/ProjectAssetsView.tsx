@@ -407,7 +407,7 @@ export function ProjectAssetsView({ project, section, presets, onReload, onToast
           <h1 className="text-lg font-semibold text-[var(--fg)]">Project Paths, Exports &amp; Settings</h1>
           <p className="text-xs font-mono text-[var(--fg-muted)] mt-0.5">{project.short_root}</p>
         </div>
-        <Button size="sm" variant="secondary" onClick={() => void api.revealFs(project.root)}>
+        <Button size="sm" variant="secondary" onClick={() => void api.revealFs(project.root).catch((e: Error) => onToast(e.message, 'err'))}>
           <FolderOpen className="w-3.5 h-3.5" /> Open Project Folder
         </Button>
       </div>
@@ -498,8 +498,8 @@ export function ProjectAssetsView({ project, section, presets, onReload, onToast
             <p className="text-[11px] font-mono text-[var(--fg-muted)]">{project.short_export_dir}</p>
           </div>
           {project.exports.length > 0 && (
-            <Button size="xs" variant="secondary" onClick={() => void api.revealFs(project.export_dir)}>
-              <FolderOpen className="w-3.5 h-3.5" /> Reveal in Finder
+            <Button size="xs" variant="secondary" onClick={() => void api.revealFs(project.export_dir).catch((e: Error) => onToast(e.message, 'err'))}>
+              <FolderOpen className="w-3.5 h-3.5" /> Open folder
             </Button>
           )}
         </div>

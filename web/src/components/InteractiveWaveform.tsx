@@ -12,6 +12,7 @@ export interface InteractiveWaveformProps {
   pauses?: Array<[number, number]>
   variant?: 'lane' | 'transport'
   onActivate?: () => void
+  onMarker?: (id: string) => void
 }
 
 /** `m:ss.cc` */
@@ -62,6 +63,7 @@ export function InteractiveWaveform({
   pauses,
   variant = 'lane',
   onActivate,
+  onMarker,
 }: InteractiveWaveformProps): React.JSX.Element {
   const isActive = useAudioSelector((s) => s.track?.id === track.id)
   const isPlaying = useAudioSelector((s) => s.track?.id === track.id && s.playing)
@@ -212,6 +214,9 @@ export function InteractiveWaveform({
     ctx.fillStyle = pal.warn
     for (const region of p.regions || []) {
       const left = xOf(region.start_s)
+      ctx.globalAlpha = 0.11
+      ctx.fillRect(left, 1, Math.max(2, xOf(region.end_s) - left), h - 2)
+      ctx.globalAlpha = 1
       ctx.fillRect(left, h - 3, Math.max(2, xOf(region.end_s) - left), 3)
     }
 
@@ -314,7 +319,14 @@ export function InteractiveWaveform({
     return Math.max(0, Math.min(t, p.dur > 0 ? p.dur : t))
   }
 
-  const updateTip = (x: number | null) => {
+  // The lower half opens the highlighted note. The upper half stays seekable, even on long notes.
+  const markerAt = (x: number, y: number) => {
+    if (!onMarker || !wrapRef.current || y < wrapRef.current.getBoundingClientRect().bottom - height / 2) return
+    const time = xToTime(x)
+    const margin = 4 * scale / Math.max(1, sizeRef.current.w)
+    return track.regions?.find(r => time >= r.start_s - margin && time <= r.end_s + margin)
+  }
+  const updateTip = (x: number | null, marker?: string) => {
     const tip = tipRef.current
     if (!tip) return
     if (x === null || inputsRef.current.dur <= 0) {
@@ -322,8 +334,9 @@ export function InteractiveWaveform({
       return
     }
     const { w } = sizeRef.current
-    tip.textContent = formatTime(xToTime(x))
+    tip.textContent = marker || formatTime(xToTime(x))
     tip.style.opacity = '1'
+    tip.style.maxWidth = w + 'px'
     const half = tip.offsetWidth / 2
     tip.style.left = `${Math.max(half, Math.min(w - half, x))}px`
   }
@@ -343,7 +356,7 @@ export function InteractiveWaveform({
       d.curX = x
       if (!d.dragging && Math.abs(x - d.startX) > DRAG_THRESHOLD) d.dragging = true
     }
-    updateTip(x)
+    updateTip(x, !d ? markerAt(x, e.clientY)?.text : undefined)
     draw()
   }
 
@@ -359,6 +372,13 @@ export function InteractiveWaveform({
       const b = xToTime(Math.max(d.startX, x))
       if (b > a) audioEngine.selectRange(track, a, b)
     } else {
+      const marker = markerAt(x, e.clientY)
+      if (marker && onMarker) {
+        updateTip(null)
+        onActivate?.()
+        onMarker(marker.id)
+        return
+      }
       const t = xToTime(x)
       if (active) {
         audioEngine.seek(t)
@@ -393,7 +413,7 @@ export function InteractiveWaveform({
       ref={wrapRef}
       className={cn(
         'relative w-full select-none cursor-pointer touch-none',
-        transport ? 'rounded-md' : 'rounded-[5px]',
+        transport ? 'rounded-md' : 'tt-wave rounded-lg',
         isActive && !transport && 'bg-[var(--accent-soft)]/40',
         className,
       )}
@@ -411,7 +431,7 @@ export function InteractiveWaveform({
       <div
         ref={tipRef}
         className={cn(
-          'absolute -translate-x-1/2 px-1.5 py-0.5 rounded bg-[var(--fg)] text-[var(--bg)] font-mono text-[10px] leading-none tabular-nums pointer-events-none shadow z-10 whitespace-nowrap transition-opacity duration-75',
+          'absolute truncate -translate-x-1/2 px-1.5 py-0.5 rounded bg-[var(--fg)] text-[var(--bg)] font-mono text-[10px] leading-none tabular-nums pointer-events-none shadow z-10 whitespace-nowrap transition-opacity duration-75',
           transport ? '-top-5' : '-top-4',
         )}
         style={{ opacity: 0, left: 0 }}

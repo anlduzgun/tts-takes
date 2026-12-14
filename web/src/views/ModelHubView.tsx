@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   CheckCircle2,
   Cloud,
@@ -9,12 +9,17 @@ import {
   KeyRound,
   LayoutList,
   Power,
+  Loader2,
+  Pause,
+  Play,
+  ChevronDown,
   RefreshCw,
   Search,
   ShieldCheck,
   Table2,
   Trash2,
 } from 'lucide-react'
+import { audioEngine, useAudioSelector } from '@/lib/audioEngine'
 import { api } from '@/lib/api'
 import { diskFootprint, formatBytes, shortenHome } from '@/lib/bytes'
 import {
@@ -24,7 +29,7 @@ import {
   setupSizeText,
   weightsLocationNote,
 } from '@/lib/engineState'
-import type { DeleteWeightsResult, HubEngine, Job } from '@/types'
+import type { ActiveTrack, DeleteWeightsResult, HubEngine, Job } from '@/types'
 import { Badge, Button, Input, ProgressBar, SectionLabel, cn } from '@/components/ui'
 import { ProviderKeyForm } from '@/components/shell/ProviderKeyForm'
 import { SetupProgress } from '@/components/shell/SetupProgress'
@@ -39,6 +44,11 @@ interface Props {
 
 type Filter = 'all' | 'local' | 'cloud' | 'cloning' | 'style'
 type TestResult = { ok: boolean; models: string[]; error?: string }
+
+// Installed engines can retain the homepage from an older copy of engine.toml.
+function modelHomepage(url: string) {
+  return url.replace(/^https:\/\/github\.com\/rhasspy\/piper\/?$/, 'https://github.com/OHF-Voice/piper1-gpl')
+}
 
 const languageNames = new Intl.DisplayNames(['en'], { type: 'language' })
 
@@ -61,29 +71,71 @@ function languageSummary(engine: HubEngine) {
 
 const ENGINE_JOB_KINDS = new Set(['engine_setup', 'engine_install', 'engine_download', 'engine_update'])
 
-/** "TR" for engines with native Turkish voices, a muted "TR β" for experimental support. */
-function TurkishBadge({ engine }: { engine: HubEngine }) {
-  const tr = engine.specs?.turkish
-  if (tr === 'native') {
-    return (
-      <span title="Native Turkish voices" className="inline-flex">
-        <Badge tone="accent" className="px-1.5">TR</Badge>
-      </span>
-    )
+const SAMPLE = 'A quiet morning, a cup of coffee, and a new story to tell.'
+
+function VoicePreview({ engine, jobs }: { engine: HubEngine; jobs: Job[] }) {
+  const [request, setRequest] = useState<Job | null>(null)
+  const [starting, setStarting] = useState(false)
+  const [error, setError] = useState('')
+  const [confirm, setConfirm] = useState(false)
+  const [track, setTrack] = useState<ActiveTrack | null>(null)
+  const cloud = engine.provider_type === 'cloud'
+  const playing = useAudioSelector(s => Boolean(track && track.id === s.track?.id && s.playing))
+  const job = request && (jobs.find(j => j.id === request.id) ?? request)
+
+  useEffect(() => {
+    if (!job || job.status === 'queued' || job.status === 'running') return
+    setRequest(null)
+    const result = job.result as { url?: string; dur?: number; outline?: number[]; lufs?: number; peak_db?: number } | null
+    if (job.status !== 'done' || !result?.url) {
+      setError(job.error || 'Preview unavailable. Try again.')
+      return
+    }
+    const clip: ActiveTrack = {
+      id: 'preview:' + result.url, url: result.url, title: engine.title, subtitle: 'Voice preview',
+      dur: result.dur, outline: result.outline, lufs: result.lufs, peakDb: result.peak_db,
+    }
+    setTrack(clip)
+    // Do not interrupt other audio started while the model was loading.
+    if (!audioEngine.getSnapshot().playing) audioEngine.play(clip)
+  }, [job, engine.title])
+
+  const start = async () => {
+    if (starting || request) return
+    if (track) return audioEngine.play(track)
+    if (cloud && !confirm) return setConfirm(true)
+    setConfirm(false)
+    setStarting(true)
+    setError('')
+    try {
+      setRequest(await api.audition({ engine: engine.name, text: SAMPLE, settings: {}, seed: 7 }))
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setStarting(false)
+    }
   }
-  if (tr === 'experimental') {
-    return (
-      <span title="Experimental Turkish support" className="inline-flex">
-        <Badge className="px-1.5">TR β</Badge>
-      </span>
-    )
-  }
-  return null
+  const pending = starting || Boolean(request)
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {confirm && <div className="basis-full text-xs leading-relaxed">
+        Send “{SAMPLE}” to {engine.title}? Provider charges may apply.
+      </div>}
+      <Button variant="ghost" className="text-[var(--accent)] bg-[var(--accent-soft)] rounded-full"
+        onClick={() => void start()} disabled={pending || (cloud && !engine.auth_status?.consent)} title={SAMPLE}>
+        {pending ? <Loader2 size={14} className="animate-spin" /> : playing ? <Pause size={13} /> : <Play size={13} fill="currentColor" />}
+        {pending ? 'Preparing…' : confirm ? 'Send sample' : playing ? 'Pause' : 'Preview'}
+      </Button>
+      {confirm && <Button variant="ghost" onClick={() => setConfirm(false)}>Cancel</Button>}
+      {error && <span role="alert" className="text-xs text-[var(--danger)] break-words">{error}</span>}
+    </div>
+  )
 }
 
 type Kept = DeleteWeightsResult['kept']
 
 export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [filter, setFilter] = useState<Filter>('all')
   const [viewMode, setViewMode] = useState<'sections' | 'compare'>('sections')
   const [search, setSearch] = useState('')
@@ -204,16 +256,6 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
 
   // ---------- Pieces ----------
 
-  const metaLine = (eng: HubEngine) => {
-    const bits = [
-      eng.specs?.params,
-      eng.specs?.disk_size,
-      eng.voices.length > 0 ? `${eng.voices.length} voices` : eng.specs?.cloning ? 'zero-shot clone' : null,
-      languageSummary(eng),
-    ].filter(Boolean)
-    return <div title={languageList(eng).join(', ')} className="text-[11px] font-mono tabular-nums text-[var(--fg-muted)] truncate">{bits.join(' · ')}</div>
-  }
-
   const titleRow = (eng: HubEngine, extra?: React.ReactNode) => {
     const isCloud = eng.provider_type === 'cloud'
     return (
@@ -225,8 +267,8 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
             ) : (
               <Cpu className="w-3.5 h-3.5 text-[var(--local)] shrink-0" />
             )}
-            <h3 className="text-[13px] font-semibold text-[var(--fg)] truncate">{eng.title}</h3>
-            <TurkishBadge engine={eng} />
+            <h3 className="text-[15px] font-semibold text-[var(--fg)] break-words">{eng.title}</h3>
+
             {eng.running && (
               <Badge tone="local">
                 In memory
@@ -240,7 +282,7 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
         </div>
         {eng.specs?.homepage && (
           <a
-            href={eng.specs.homepage}
+            href={modelHomepage(eng.specs.homepage)}
             target="_blank"
             rel="noreferrer"
             className="p-1 rounded-md text-[var(--fg-faint)] hover:text-[var(--fg)] hover:bg-[var(--bg-subtle)] shrink-0"
@@ -271,7 +313,7 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
     </div>
   )
 
-  /** "353 MB weights · 130 MB env · in legacy cache ~/.cache/tts-takes/kokoro"; click opens the weights in Finder. */
+  /** "353 MB weights · 130 MB env · in legacy cache ~/.cache/tts-takes/kokoro"; click opens the weights folder. */
   const storageRow = (eng: HubEngine) => {
     const footprint = diskFootprint(eng.weights_bytes, eng.venv_bytes)
     const where = weightsLocationNote(eng.weights_location, eng.weights_path)
@@ -282,14 +324,13 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
         type="button"
         disabled={!path}
         onClick={() => path && void api.revealFs(path).catch((e: Error) => onToast(e.message, 'err'))}
-        title={path ? `Open ${path} in Finder` : undefined}
+        title={path ? `Open ${path}` : undefined}
         className="flex items-center gap-1.5 min-w-0 max-w-full text-[11px] text-[var(--fg-muted)] enabled:hover:text-[var(--fg)] enabled:cursor-pointer text-left"
       >
         <HardDrive className="w-3 h-3 shrink-0 text-[var(--fg-faint)]" />
-        <span className="truncate">
-          {footprint && <span className="font-mono tabular-nums">{footprint}</span>}
-          {footprint && where && <span className="text-[var(--fg-faint)]"> · </span>}
-          {where && <span className="text-[var(--fg-faint)]">{where}</span>}
+        <span className="min-w-0">
+          {footprint && <span className="block tabular-nums">{footprint}</span>}
+          {where && <span className="block truncate" title={where}>{where}</span>}
         </span>
       </button>
     )
@@ -371,6 +412,63 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
     )
   }
 
+  const detailsButton = (eng: HubEngine) => (
+    <Button variant="ghost" aria-expanded={!!expanded[eng.name]} title="Model details and management"
+      onClick={() => setExpanded(prev => ({ ...prev, [eng.name]: !prev[eng.name] }))}>
+      Details <ChevronDown size={14} className={expanded[eng.name] ? 'rotate-180' : ''} />
+    </Button>
+  )
+
+  const modelInfo = (eng: HubEngine) => {
+    const specs = eng.specs
+    const local = eng.provider_type === 'local'
+    const voices = eng.controls?.ref?.kind === 'ref'
+      ? 'Built-in + references'
+      : eng.voices.length ? String(eng.voices.length) : specs?.cloning ? 'Reference audio' : null
+    const stats = [
+      ['Parameters', specs?.params],
+      ['Min. RAM', specs?.ram_min_gb && specs.ram_min_gb + ' GB'],
+      ['Voices', voices],
+    ].filter(([, value]) => value)
+    const rows = [
+      ['Languages', languageList(eng).join(', ')],
+      ['Speed', specs?.speed_note],
+      ['Model size', local && specs?.disk_size],
+      ['On disk', local && storageRow(eng)],
+      ['Pricing', specs?.pricing_note],
+      ['Watermark', specs?.watermark && specs.watermark !== 'None' && specs.watermark],
+      ['License', eng.license],
+    ] as const
+    return (
+      <div className="space-y-3 text-xs">
+        {stats.length > 0 && (
+          <dl className="flex rounded-lg bg-[var(--bg-subtle)] py-3">
+            {stats.map(([label, value]) => (
+              <div key={label} className="flex-1 min-w-0 px-2 text-center border-l first:border-0">
+                <dt className="text-[11px] leading-4 text-[var(--fg-muted)]">{label}</dt>
+                <dd className="mt-1 font-semibold tabular-nums text-[var(--fg)] break-words">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        <dl>
+          {rows.map(([label, value]) => value ? (
+            <div key={label} className="grid grid-cols-[5rem_minmax(0,1fr)] gap-2 py-2 border-b last:border-0 leading-5">
+              <dt className="text-[var(--fg-muted)]">{label}</dt>
+              <dd className="min-w-0 text-[var(--fg)] [overflow-wrap:anywhere]">{value}</dd>
+            </div>
+          ) : null)}
+        </dl>
+        {eng.about && (
+          <details className="text-[var(--fg-muted)]">
+            <summary className="cursor-pointer hover:text-[var(--fg)]">About this model</summary>
+            <p className="pt-2 leading-relaxed">{eng.about}</p>
+          </details>
+        )}
+      </div>
+    )
+  }
+
   const renderReadyCard = (eng: HubEngine) => {
     const isCloud = eng.provider_type === 'cloud'
     const job = activeJobFor(eng.name)
@@ -383,19 +481,24 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
         key={eng.name}
         id={`hub-card-${eng.name}`}
         className={cn(
-          'rounded-xl bg-[var(--bg-elevated)] p-3.5 space-y-2.5 border',
+          'rounded-xl bg-[var(--bg-elevated)] p-5 space-y-4 border',
           eng.running ? 'border-[var(--local)]/45' : 'border-transparent',
         )}
       >
         {titleRow(eng)}
-        {metaLine(eng)}
-        {!isCloud && storageRow(eng)}
+        <div className="flex justify-between items-center flex-wrap gap-2">
+          <VoicePreview engine={eng} jobs={jobs} />
+          {detailsButton(eng)}
+        </div>
+        {expanded[eng.name] && modelInfo(eng)}
 
-        {isCloud && auth?.configured && (
+        {expanded[eng.name] && isCloud && auth?.configured && (
           <div className="flex items-center gap-1.5 text-[11px] text-[var(--fg-muted)]">
             <CheckCircle2 className="w-3 h-3 text-[var(--local)]" />
             <span className="font-mono">{auth.masked}</span>
-            <span className="text-[var(--fg-faint)]">· {auth.source}</span>
+            <span className="text-[var(--fg-faint)]">
+              · {auth.source === 'file' ? 'Local file' : auth.source === 'keychain' ? 'Keychain' : auth.source}
+            </span>
           </div>
         )}
         {isCloud && auth?.configured && !auth.consent && (
@@ -439,7 +542,7 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
 
         {isConfirmingUninstall ? (
           uninstallConfirm(eng)
-        ) : (
+        ) : expanded[eng.name] && (
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             {isCloud ? (
               <>
@@ -521,23 +624,29 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
       <div
         key={eng.name}
         id={`hub-card-${eng.name}`}
-        className="rounded-xl bg-[var(--bg-elevated)] border border-[var(--border)] p-3.5 space-y-2.5 flex flex-col"
+        className="rounded-xl bg-[var(--bg-elevated)] border border-[var(--border)] p-5 space-y-4 flex flex-col"
       >
         {titleRow(eng, !isCloud && eng.installed ? <Badge tone="warn">Weights missing</Badge> : undefined)}
-        {metaLine(eng)}
-        <p className="text-xs text-[var(--fg-muted)] leading-relaxed line-clamp-2" title={eng.about}>
-          {eng.about}
-        </p>
-
         {isCloud ? (
-          <ProviderKeyForm
-            engine={eng}
-            onSaved={() => {
-              onRefresh()
-              void handleTestProvider(eng)
-            }}
-            onError={onError}
-          />
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <Button variant="secondary" aria-expanded={!!keyFormOpen[eng.name]} onClick={() => setKeyFormOpen(prev => ({ ...prev, [eng.name]: !prev[eng.name] }))}>
+                <KeyRound size={14} /> {keyFormOpen[eng.name] ? 'Cancel' : 'Connect key'}
+              </Button>
+              {detailsButton(eng)}
+            </div>
+            {keyFormOpen[eng.name] && (
+              <ProviderKeyForm
+                engine={eng}
+                onSaved={() => {
+                  setKeyFormOpen((p) => ({ ...p, [eng.name]: false }))
+                  onRefresh()
+                  void handleTestProvider(eng)
+                }}
+                onError={onError}
+              />
+            )}
+          </div>
         ) : setupState ? (
           <SetupProgress state={setupState} onCancel={() => void setup.cancel(eng.name)} />
         ) : otherJob ? (
@@ -593,10 +702,10 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
         ) : (
           <div className="mt-auto pt-0.5 space-y-1.5">
             {cancelled && <div className="text-[11px] text-[var(--fg-faint)]">Download cancelled. Start again any time.</div>}
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center justify-between flex-wrap gap-2 min-w-0">
               <Button
-                size="xs"
-                variant="primary"
+                size="sm"
+                variant="secondary"
                 disabled={starting}
                 onClick={() => {
                   setup.clearOutcome(eng.name)
@@ -604,15 +713,13 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
                 }}
               >
                 <Download className="w-3 h-3" />
-                {starting ? 'Starting…' : needsInstall ? 'Download & Install' : 'Download weights'}
-                <span className="font-mono tabular-nums opacity-75">{sizeText}</span>
+                {starting ? 'Starting…' : needsInstall ? 'Install' : 'Download weights'}
               </Button>
-              <span className="text-[11px] text-[var(--fg-faint)] truncate" title={eng.license}>
-                {eng.license}
-              </span>
+              {detailsButton(eng)}
             </div>
           </div>
         )}
+        {expanded[eng.name] && modelInfo(eng)}
         {keptNote(eng)}
       </div>
     )
@@ -620,6 +727,9 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
 
   const statusCell = (e: HubEngine) => {
     if (!e.runnable) {
+      if (e.availability === 'apple_silicon_only') {
+        return <span className="text-[11px] text-[var(--fg-muted)]">Apple Silicon only</span>
+      }
       return <span className="text-[11px] text-[var(--fg-faint)]">{e.availability === 'connector_roadmap' ? 'Planned' : 'Preview'}</span>
     }
     if (isEngineReady(e)) {
@@ -699,7 +809,7 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
                 <div className="flex items-center gap-1.5">
                   <span className="font-medium text-[var(--fg)]">{e.title}</span>
                   {e.specs?.homepage && (
-                    <a href={e.specs.homepage} target="_blank" rel="noreferrer" className="text-[var(--fg-faint)] hover:text-[var(--fg)]">
+                    <a href={modelHomepage(e.specs.homepage)} target="_blank" rel="noreferrer" className="text-[var(--fg-faint)] hover:text-[var(--fg)]">
                       <ExternalLink className="w-3 h-3" />
                     </a>
                   )}
@@ -717,7 +827,7 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
                   <span className="truncate">
                     {languageSummary(e) || '—'}
                   </span>
-                  <TurkishBadge engine={e} />
+
                 </div>
               </td>
               <td className="py-2 px-3 text-[11px] text-[var(--fg-muted)] max-w-[140px] truncate" title={e.license}>
@@ -748,9 +858,7 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-lg font-semibold text-[var(--fg)] tracking-tight">Model Hub</h1>
-          <p className="text-xs text-[var(--fg-muted)] mt-0.5">
-            Run a voice engine on this Mac or connect a cloud provider with an API key.
-          </p>
+
         </div>
         <div className="flex items-center gap-2">
           {runningCount > 0 && (
@@ -842,7 +950,7 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
           {/* 2. One Click Away */}
           {oneClick.length > 0 && (
             <section className="space-y-2.5">
-              {sectionHeader('One click away', oneClick.length, 'installs ask before downloading anything')}
+              {sectionHeader('Available', oneClick.length)}
               <div
                 className={cn(
                   'grid grid-cols-1 gap-3 items-start',
@@ -856,9 +964,11 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
 
           {/* 3. Discovery Catalog */}
           {catalog.length > 0 && (
-            <section className="space-y-2.5">
-              {sectionHeader('Discovery catalog', catalog.length, 'not installable yet; add an adapter via `tts-takes engine add`')}
-              {compareTable(catalog)}
+            <section>
+              <details open={Boolean(search.trim())}>
+                <summary className="cursor-pointer text-sm text-[var(--fg-muted)]">Discovery catalog · {catalog.length}</summary>
+                <div className="mt-3">{compareTable(catalog)}</div>
+              </details>
             </section>
           )}
 

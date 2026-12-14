@@ -1,29 +1,30 @@
-import React, { useState } from 'react'
-import { AudioWaveform, CornerDownLeft } from 'lucide-react'
+import { useState } from 'react'
+import { AudioWaveform, Check, Cloud } from 'lucide-react'
+import { quickLabEngines } from '@/lib/engineState'
 import { api } from '@/lib/api'
-import type { ScratchRunResult } from '@/types'
-import { Button, Kbd, cn } from '@/components/ui'
+import type { HubEngine, ScratchRunResult } from '@/types'
+import { Button, cn } from '@/components/ui'
 
 interface Props {
-  /** Number of engines that can synthesize right now (0 → disabled with a hint). */
-  readyCount: number
-  readyNames?: string[]
+  onOpenHub: () => void
+  engines: HubEngine[]
   onLaunched: (res: ScratchRunResult) => void
   onError: (msg: string) => void
 }
 
-/** Home hero: type one line and hear it across every ready engine (Quick Lab scratch project). */
-export function QuickLabPrompt({ readyCount, readyNames = [], onLaunched, onError }: Props) {
+/** Home hero: type one line and hear it with the selected engines (Quick Lab scratch project). */
+export function QuickLabPrompt({ engines, onOpenHub, onLaunched, onError }: Props) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
-  const disabled = readyCount === 0
+  const [choices, setChoices] = useState<Record<string, boolean>>({})
+  const selected = quickLabEngines(engines, choices)
 
   const submit = async () => {
     const t = text.trim()
-    if (!t || busy || disabled) return
+    if (!t || busy || !selected.length) return
     setBusy(true)
     try {
-      const res = await api.scratchRun(t)
+      const res = await api.scratchRun(t, selected.map(e => e.name))
       setText('')
       onLaunched(res)
     } catch (e) {
@@ -33,17 +34,13 @@ export function QuickLabPrompt({ readyCount, readyNames = [], onLaunched, onErro
     }
   }
 
+  if (!engines.length) return null
   return (
-    <div
-      className={cn(
-        'rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border)] p-1.5 transition-colors',
-        !disabled && 'focus-within:border-[var(--accent)]/60',
-      )}
-    >
+    <div className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border)] p-2.5 shadow-xs transition-colors focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
       <textarea
         rows={3}
         value={text}
-        disabled={disabled || busy}
+        disabled={busy}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.shiftKey || e.metaKey || e.ctrlKey)) {
@@ -51,31 +48,30 @@ export function QuickLabPrompt({ readyCount, readyNames = [], onLaunched, onErro
             void submit()
           }
         }}
-        placeholder={
-          disabled
-            ? 'Choose a voice engine in Model Hub, then type a line here to hear it.'
-            : 'Type a line, press ⇧↵ to hear it across every ready engine'
-        }
-        className="w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-[15px] leading-relaxed text-[var(--fg)] placeholder:text-[var(--fg-faint)] focus:outline-none disabled:cursor-not-allowed"
+        aria-label="Quick Lab text"
+        placeholder="What would you like to hear?"
+        className="w-full resize-none bg-transparent px-4 py-3 text-xl leading-relaxed text-[var(--fg)] placeholder:text-[var(--fg-faint)] focus:outline-none"
       />
-      <div className="flex items-center justify-between gap-3 px-2.5 pb-1.5">
-        <div className="text-[11px] text-[var(--fg-faint)] truncate">
-          {disabled ? (
-            'No engine is ready yet'
-          ) : (
-            <>
-              <span className="font-mono tabular-nums">{readyCount}</span> ready engine{readyCount === 1 ? '' : 's'}
-              {readyNames.length > 0 && <span className="text-[var(--fg-muted)]"> · {readyNames.join(', ')}</span>}
-              <span> · saved to Quick Lab</span>
-            </>
-          )}
-        </div>
-        <Button variant="primary" size="sm" disabled={disabled || busy || !text.trim()} onClick={() => void submit()}>
-          <AudioWaveform className="w-3.5 h-3.5" />
+      <div className="flex flex-wrap items-center gap-2 px-2 pb-2">
+        {engines.map(e => {
+          const cloud = e.provider_type === 'cloud'
+          const ready = !cloud || e.auth_status?.consent
+          const active = selected.includes(e)
+          return (
+            <button type="button" key={e.name} aria-pressed={active} disabled={busy}
+              title={!ready ? 'Allow cloud use in Model Hub first' : cloud ? 'Send this line to ' + e.title : 'Use ' + e.title + ' locally'}
+              onClick={() => !ready ? onOpenHub() : setChoices(prev => ({ ...prev, [e.name]: !active }))}
+              className={cn('inline-flex items-center gap-1.5 rounded-full h-8 px-3 text-xs font-medium cursor-pointer disabled:opacity-50',
+                active ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--bg-subtle)] text-[var(--fg-muted)]')}>
+              {active && <Check size={13} />}{cloud && <Cloud size={14} />}
+              {e.title.replace(/\s*\(.*\)$/, '')}{!ready && ' · Set up'}
+            </button>
+          )
+        })}
+        <Button variant="primary" size="md" className="ml-auto" disabled={busy || !text.trim() || !selected.length}
+          title="Hear the selected voices and save to Quick Lab (Shift+Enter)" onClick={() => void submit()}>
+          <AudioWaveform size={16} />
           {busy ? 'Starting…' : 'Hear it'}
-          <Kbd className="bg-white/20 text-white shadow-none">
-            ⇧<CornerDownLeft className="w-2.5 h-2.5" />
-          </Kbd>
         </Button>
       </div>
     </div>

@@ -203,6 +203,13 @@ def find(name):
             cat_spec = read(cat, f'catalog/{name}')
             if not spec.specs and cat_spec.specs:
                 spec.specs = dict(cat_spec.specs)
+            # Older installs keep a copy of the recipe. Refresh platform hints without
+            # reinstalling the engine, changing its packages or editing the user's file.
+            if spec.adapter == cat_spec.adapter and spec.runtime.get('module') == cat_spec.runtime.get('module'):
+                if 'speed_note' in cat_spec.specs and 'Apple Silicon' in spec.specs.get('speed_note', ''):
+                    spec.specs['speed_note'] = cat_spec.specs['speed_note']
+                if cat_spec.runtime.get('requires_apple_silicon'):
+                    spec.runtime.setdefault('requires_apple_silicon', True)
             if not spec.auth and cat_spec.auth:
                 spec.auth = dict(cat_spec.auth)
             if not spec.license and cat_spec.license:

@@ -4,6 +4,7 @@ import {
   deleteNeedsSharedCache,
   deletionSummary,
   isEngineReady,
+  quickLabEngines,
   jobFinished,
   latestSetupJob,
   locationLabel,
@@ -120,4 +121,19 @@ test('deletionSummary reports freed space and kept folders', () => {
     'Piper uninstalled · freed 483 MB',
   )
   assert.equal(deletionSummary('Piper', null, { uninstalled: true }), 'Piper uninstalled')
+})
+
+test('Quick Lab uses ready local voices by default and respects deselection', () => {
+  const local = engine({ installed: true, models_ready: true })
+  const unavailable = engine({ name: 'missing', models_ready: false })
+  assert.deepEqual(quickLabEngines([local, unavailable], { missing: true }), [local])
+  assert.deepEqual(quickLabEngines([local], { [local.name]: false }), [])
+})
+
+test('Quick Lab cloud voices require consent and explicit selection together', () => {
+  const cloud = engine({ name: 'cloud', provider_type: 'cloud', auth_status: { configured: true, consent: true } })
+  assert.deepEqual(quickLabEngines([cloud], {}), [])
+  assert.deepEqual(quickLabEngines([cloud], { cloud: true }), [cloud])
+  const revoked = { ...cloud, auth_status: { configured: true, consent: false } }
+  assert.deepEqual(quickLabEngines([revoked], { cloud: true }), [])
 })

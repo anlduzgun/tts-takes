@@ -1,3 +1,4 @@
+import { shortcut } from '@/lib/shortcuts'
 import React, { useLayoutEffect, useMemo, useRef } from 'react'
 import { Brackets } from 'lucide-react'
 import { cn } from '@/components/ui'
@@ -10,6 +11,7 @@ export interface SmartTextEditorProps {
   onRun?: () => void
   /** Line max in seconds (for the estimate readout). */
   max?: number | null
+  details?: boolean
   placeholder?: string
   /** Receives the underlying textarea (focus management). */
   textareaRef?: (el: HTMLTextAreaElement | null) => void
@@ -74,6 +76,7 @@ export function SmartTextEditor({
   onRun,
   max,
   placeholder,
+  details,
   textareaRef,
   className,
 }: SmartTextEditorProps) {
@@ -82,8 +85,20 @@ export function SmartTextEditor({
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.max(44, el.scrollHeight + 2)}px`
+    const resize = () => {
+      el.style.height = 'auto'
+      el.style.height = Math.max(44, el.scrollHeight + 2) + 'px'
+    }
+    resize()
+    let width = el.offsetWidth
+    const observer = new ResizeObserver(() => {
+      if (width !== el.offsetWidth) {
+        width = el.offsetWidth
+        resize()
+      }
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
   }, [value])
 
   const emph = useMemo(() => emphasisWords(value), [value])
@@ -104,36 +119,46 @@ export function SmartTextEditor({
 
   return (
     <div className={cn('space-y-1.5', className)}>
-      <textarea
-        ref={(el) => {
-          ref.current = el
-          textareaRef?.(el)
-        }}
-        rows={1}
-        value={value}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        onBlur={onBlur}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey) {
-            e.preventDefault()
-            onRun?.()
-          } else if ((e.key === 'e' || e.key === 'E') && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault()
-            applyToggle()
-          }
-        }}
-        className="w-full resize-none overflow-hidden px-3 py-2.5 text-[13px] leading-relaxed rounded-lg bg-[var(--bg-input)] text-[var(--fg)] placeholder:text-[var(--fg-faint)] border border-transparent focus:outline-none focus:border-[var(--accent)]/70 transition-colors"
-      />
-      <div className="flex flex-wrap items-center gap-1.5 min-h-[20px]">
+      <div className="tt-narration">
+        <textarea
+          aria-label="Narration"
+          title={`Edit narration · ${shortcut('E')} to emphasize · Shift+Enter to run`}
+          ref={(el) => {
+            ref.current = el
+            textareaRef?.(el)
+          }}
+          rows={1}
+          value={value}
+          placeholder={placeholder}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={onBlur}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey) {
+              e.preventDefault()
+              onRun?.()
+            } else if ((e.key === 'e' || e.key === 'E') && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault()
+              applyToggle()
+            }
+          }}
+          className="w-full resize-none overflow-hidden focus:outline-none"
+        />
+        {value && (
+          <div aria-hidden className="tt-copy">
+            {value.split(EMPH_RE).map((part, i) =>
+              i % 2 ? <em key={i}>{part}</em> : part)}
+          </div>
+        )}
+      </div>
+      {details && <div className="flex flex-wrap items-center gap-1.5 min-h-[20px]">
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault() /* keep the textarea selection */}
           onClick={applyToggle}
-          title="Wrap / unwrap emphasis [[…]] (⌘E)"
+          title={`Wrap / unwrap emphasis [[…]] (${shortcut('E')})`}
           className="inline-flex items-center gap-1 h-5 px-1.5 rounded text-[10px] font-mono text-[var(--fg-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-subtle)] cursor-pointer"
         >
-          <Brackets className="w-3 h-3" /> [[ ]] ⌘E
+          <Brackets className="w-3 h-3" /> [[ ]] {shortcut('E')}
         </button>
         {emph.map((w, i) => (
           <span
@@ -151,7 +176,7 @@ export function SmartTextEditor({
           </span>
           {max ? ` / max ${max}s` : ''}
         </span>
-      </div>
+      </div>}
     </div>
   )
 }

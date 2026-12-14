@@ -1,3 +1,4 @@
+import { modifier } from '@/lib/shortcuts'
 import React, { useEffect } from 'react'
 import { Modal } from './ui'
 
@@ -23,7 +24,7 @@ const GROUPS: Array<{ title: string; rows: Row[] }> = [
       [['J', 'K'], 'Next / previous take'],
       [['↓', '↑'], 'Next / previous take'],
       [['1–9'], 'Play nth take'],
-      [['⌘', 'K'], 'Command palette'],
+      [[modifier, 'K'], 'Command palette'],
       [['?'], 'This sheet'],
     ],
   },
@@ -43,8 +44,8 @@ const GROUPS: Array<{ title: string; rows: Row[] }> = [
     title: 'Editor',
     rows: [
       [['⇧', '↵'], 'Run cell'],
-      [['⌘', '↵'], 'Generate (drawer / popover)'],
-      [['⌘', 'E'], 'Wrap [[emphasis]]'],
+      [[modifier, '↵'], 'Generate (drawer / popover)'],
+      [[modifier, 'E'], 'Wrap [[emphasis]]'],
     ],
   },
 ]
@@ -85,7 +86,7 @@ export function ShortcutsModal({ open, onClose }: { open: boolean; onClose: () =
                   <span className="flex items-center gap-1 shrink-0">
                     {keys.map((k, i) => (
                       <React.Fragment key={k}>
-                        {i > 0 && keys.length === 2 && keys[0] !== '⇧' && keys[0] !== '⌘' && (
+                        {i > 0 && keys.length === 2 && keys[0] !== '⇧' && keys[0] !== modifier && (
                           <span className="text-[10px] text-[var(--fg-faint)]">/</span>
                         )}
                         <Kbd>{k}</Kbd>

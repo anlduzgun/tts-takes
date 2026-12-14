@@ -26,7 +26,6 @@ export interface AudioSnapshot {
   slotA: ActiveTrack | null
   slotB: ActiveTrack | null
   activeSlot: 'A' | 'B' | null
-  alignByPercent: boolean
   loopStart: number | null
   loopEnd: number | null
   loopEnabled: boolean
@@ -128,7 +127,6 @@ class StudioAudioEngine {
     slotA: null,
     slotB: null,
     activeSlot: null,
-    alignByPercent: true,
     loopStart: null,
     loopEnd: null,
     loopEnabled: false,
@@ -429,7 +427,7 @@ class StudioAudioEngine {
 
   private alignTime(t: number, fromDur: number, toDur: number): number {
     let out = t
-    if (this.state.alignByPercent && fromDur > 0 && toDur > 0) out = (t / fromDur) * toDur
+    if (fromDur > 0 && toDur > 0) out = (t / fromDur) * toDur
     if (toDur > 0) out = Math.min(out, toDur)
     return Math.max(0, out)
   }
@@ -815,10 +813,6 @@ class StudioAudioEngine {
     this.emitTime()
   }
 
-  skip = (delta: number) => {
-    this.seek(this.getTime() + delta)
-  }
-
   setLevelMatched = (on: boolean) => {
     this.patch({ levelMatched: on })
     this.applyGain()
@@ -923,15 +917,6 @@ class StudioAudioEngine {
     if (!this.slotTrack(slot)) return
     if (this.state.activeSlot === slot && this.slotOf(this.state.track) === slot) return
     this.switchTo(slot)
-  }
-
-  setAlignByPercent = (on: boolean) => {
-    this.patch({ alignByPercent: on })
-    if (this.mode === 'buffer' && this.state.playing && this.bufs?.B && this.bufDur('A') !== this.bufDur('B')) {
-      const t = this.getTime()
-      this.fadeOutGen()
-      this.startGen(this.sourceSlot(), t)
-    }
   }
 
   selectRange = (track: ActiveTrack, start: number, end: number) => {

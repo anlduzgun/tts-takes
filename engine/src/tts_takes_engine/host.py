@@ -198,12 +198,12 @@ def serve(sock_path, host, idle=600.0, first_wait=60.0):
             pass
 
 
-def stdio(host):
+def stdio(config):
     """Answer requests on stdin/stdout. Whatever the engine's libraries print goes to stderr instead."""
     out = os.fdopen(os.dup(1), 'w', encoding='utf-8')
     os.dup2(2, 1)  # print() from libraries would corrupt the protocol; send it to stderr
     sys.stdout = sys.stderr
-    host.handle(sys.stdin, _sender(out))
+    Host(config).handle(sys.stdin, _sender(out))
 
 
 def main(argv=None):
@@ -212,6 +212,6 @@ def main(argv=None):
         idle = float(argv[argv.index('--idle') + 1]) if '--idle' in argv else 600.0
         serve(argv[1], Host(json.loads(argv[2])), idle=idle)
     elif len(argv) >= 2 and argv[0] == 'stdio':
-        stdio(Host(json.loads(argv[1])))
+        stdio(json.loads(argv[1]))
     else:
         raise SystemExit(__doc__.split('\n\n')[1])

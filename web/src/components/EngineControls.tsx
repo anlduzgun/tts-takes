@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react'
+import { voiceChoices } from '@/lib/voiceChoices'
 import type { HubEngine, RefClip } from '@/types'
 import { Input, Select, Textarea } from './ui'
 
@@ -7,6 +8,7 @@ interface Props {
   settings: Record<string, unknown>
   onChange: (next: Record<string, unknown>) => void
   refs?: RefClip[]
+  engines?: HubEngine[]
   compact?: boolean
 }
 
@@ -17,7 +19,7 @@ const STYLE_CHIPS = [
   'Intimate, reflective whisper-close narration',
 ]
 
-export function EngineControls({ engine, settings, onChange, refs = [], compact = false }: Props) {
+export function EngineControls({ engine, settings, onChange, refs = [], engines = [], compact = false }: Props) {
   const [voiceFilter, setVoiceFilter] = useState('')
   const controls = Object.entries(engine.controls || {})
 
@@ -112,23 +114,29 @@ export function EngineControls({ engine, settings, onChange, refs = [], compact 
         }
 
         if (ctrl.kind === 'ref') {
+          const choices = voiceChoices(engine, refs, engines)
+          const groups = Array.from(new Set(choices.map(c => c.group).filter(Boolean)))
           return (
             <div key={key} className="space-y-1">
-              <label className="text-xs font-medium text-[var(--fg)]">Reference Voice Clip</label>
+              <label className="text-xs font-medium text-[var(--fg)]">Voice</label>
               <Select
+                aria-label="Voice"
                 value={val == null ? '' : String(val)}
                 onChange={(e) => setVal(key, e.target.value || null)}
                 className="w-full"
               >
-                <option value="">Built-in default voice</option>
-                {refs.map((r) => (
-                  <option key={r.rel} value={r.rel}>
-                    {r.name} ({r.source})
-                  </option>
+                <option value="">Built-in voice</option>
+                {groups.map(group => (
+                  <optgroup key={group} label={group}>
+                    {choices.filter(c => c.group === group).map(c => (
+                      <option key={c.value} value={c.value}>{c.label}</option>
+                    ))}
+                  </optgroup>
                 ))}
-                {val && !refs.some((r) => r.rel === val) && <option value={String(val)}>{String(val)}</option>}
+                {val && !choices.some(c => c.value === val) && <option value={String(val)}>{String(val)}</option>}
               </Select>
               <Input
+                aria-label="Custom reference"
                 value={val == null ? '' : String(val)}
                 onChange={(e) => setVal(key, e.target.value || null)}
                 placeholder='Or type e.g. "kokoro:am_onyx@0.85" or "refs/host.wav"'

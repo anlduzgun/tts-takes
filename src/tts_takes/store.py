@@ -35,6 +35,7 @@ import time
 import uuid
 
 from .linenotes import LineNote, new_note
+from .platform_io import relative_path
 
 FILES = ()
 LEGACY_STATE = ('picks.json', 'notes.json', 'hidden.json')
@@ -331,7 +332,7 @@ class Store:
         """{line: {take: record}} for every take that was made."""
         self._convert()
         out = {}
-        for path in sorted(glob.glob(self.p.file('audio', '*', '*.json'))):
+        for path in sorted(glob.glob(os.path.join(glob.escape(self.p.file('audio')), '*', '*.json'))):
             line, name = os.path.basename(os.path.dirname(path)), os.path.basename(path)[:-5]
             if line.startswith('_nb_'):
                 continue
@@ -344,7 +345,7 @@ class Store:
     def takes_of(self, line):
         self._convert()
         out = {}
-        for path in sorted(glob.glob(self.p.file('audio', glob.escape(line), '*.json'))):
+        for path in sorted(glob.glob(os.path.join(glob.escape(self.p.file('audio', line)), '*.json'))):
             name = os.path.basename(path)[:-5]
             try:
                 out[name] = self._record(line, name, path)
@@ -473,7 +474,7 @@ class Store:
         """A take's audio as Obsidian finds it from the line's note: a path relative to the note (`../takes/audio/a/k.wav`),
         which Obsidian resolves from the note's folder. It plays when the vault you open holds both the note and the
         audio, whichever folder that is; with `out` outside the project, open the folder that holds both."""
-        rel = os.path.relpath(self.p.file(file), self.p.lines_dir).replace(os.sep, '/')
+        rel = relative_path(self.p.file(file), self.p.lines_dir).replace(os.sep, '/')
         return rel if rel.startswith('../') else './' + rel
 
     def _render(self, line, n):

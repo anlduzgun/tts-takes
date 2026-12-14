@@ -25,6 +25,13 @@ classifiers = [
   "Topic :: Multimedia :: Sound/Audio :: Speech",
 ]
 
+[project.optional-dependencies]
+test = [
+  "pytest",
+  "httpx",
+  "httpx2>=2; python_version >= '3.11'",
+]
+
 [project.urls]
 Homepage = "https://github.com/anlduzgun/tts-takes"
 Issues = "https://github.com/anlduzgun/tts-takes/issues"

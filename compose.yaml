@@ -1,0 +1,26 @@
+name: tts-takes
+services:
+  studio:
+    build: .
+    container_name: ${TTS_CONTAINER:-tts-takes-studio}
+    init: true
+    ports:
+      - "127.0.0.1:${TTS_PORT:-8765}:8765"
+    environment:
+      TTS_DOCKER_CONTAINER: ${TTS_CONTAINER:-tts-takes-studio}
+    volumes:
+      - studio-home:/home/studio
+      - type: bind
+        source: ${TTS_PROJECTS_DIR:-${USERPROFILE:-.}/tts-takes-projects}
+        target: /home/studio/Documents
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8765/', timeout=4).close()"]
+      interval: 15s
+      start_period: 30s
+      start_interval: 2s
+      timeout: 6s
+      retries: 4
+    stop_grace_period: 25s
+
+volumes:
+  studio-home:

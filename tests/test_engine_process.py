@@ -77,6 +77,7 @@ def job(tmp, text='one two', **kw):
     return {'text': text, 'settings': {'gain': 0.5}, 'seed': 1, 'out': str(tmp / 'out' / 'a.wav'), 'label': 'a', **kw}
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='Shared Unix engine daemon')
 def test_synth_writes_the_file_and_the_model_stays_loaded(env):
     e = fake()
     logs = []
@@ -125,6 +126,7 @@ def test_download_question_goes_to_the_caller(env, monkeypatch):
     assert fake().call('load', on_ask=lambda q: True)['fresh']
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='Shared Unix engine daemon')
 def test_idle_exit_and_stop(env, monkeypatch):
     monkeypatch.setenv('TTS_TAKES_ENGINE_IDLE', '0')
     e = fake()
@@ -157,3 +159,22 @@ def test_stdio_mode(env):
         {'id': 1, 'ok': True, 'result': {'phonemes': 'HI'}},
         {'id': 2, 'ok': True, 'result': {}},
     ]
+
+
+def test_private_stdio_batch(env, monkeypatch):
+    """Exercise the Windows transport on every OS, including Unicode, session reuse and process cleanup."""
+    monkeypatch.setattr(engine_client, 'USE_STDIO', True)
+    monkeypatch.setenv('TTS_TAKES_RUN', str(env / ('long-path-' * 8)))
+    monkeypatch.setenv('PYTHONIOENCODING', 'ascii')
+    e = fake()
+    c = e.connect()
+    try:
+        assert c.request('load')['fresh']
+        assert not c.request('load')['fresh']
+        assert c.request('phonemize', text='café 音声', settings={})['phonemes'] == 'CAFÉ 音声'
+        result = e.call('synth', conn=c, job=job(env, out=str(env / 'ünlü ses.wav')))
+        assert result['duration'] > 0 and sf.info(env / 'ünlü ses.wav').samplerate == 8000
+        assert engine_client.running() == []
+    finally:
+        c.close()
+    assert c.proc.returncode == 0

@@ -18,18 +18,24 @@ reliable fix is the one a voice director uses: record a few takes and choose by 
 - **export** the chosen takes as `<id>.wav` plus `manifest.json` with each file's duration and the gain that brings
   it to a common loudness.
 
-Everything runs on your own machine. Nothing is uploaded.
+Local engines keep text and audio on your computer. Cloud voices send text and style instructions to the provider with your consent.
 
 ![The listening page: one row per line, takes side by side](docs/screenshot.jpg)
 
 ## Install
 
-Needs [uv](https://docs.astral.sh/uv/) (`brew install uv`, or see its site). It installs Python 3.10–3.13 by itself
-if you do not have one.
+**Tested on macOS and Linux.** Windows support is in development.
+
+Install [uv](https://docs.astral.sh/uv/) and Node.js 24 LTS with npm. uv can install Python 3.10–3.13 for you.
+Run the following commands from a terminal. Keep the checkout in place because the installation is editable.
 
 ```bash
-git clone https://github.com/anlduzgun/tts-takes && cd tts-takes
+git clone https://github.com/anlduzgun/tts-takes
+cd tts-takes
 uv tool install --python 3.11 --editable .   # the `tts-takes` command (about 100 MB)
+npm --prefix web ci
+npm --prefix web run build
+tts-takes listen
 ```
 
 tts-takes comes with no speech engine. Add the ones you want; each gets its own environment under `~/.tts-takes`, so
@@ -50,7 +56,7 @@ point, and nothing half-finished is left behind.
 `tts-takes doctor` shows what is installed and what is missing, with the fix for each. (To run an engine from an
 environment of your own instead, set `python = "..."` under `[engines.<name>]` in the config.)
 
-**Each engine runs as one process that keeps its model loaded**, shared by the page, Claude and the terminal, so only
+**On macOS and Linux, each engine runs as one process that keeps its model loaded**, shared by the page, Claude and the terminal, so only
 the first take after a while waits for the model (Chatterbox: about 20 s). It stops after 3 minutes without use and
 frees its memory. `tts-takes engines` shows which are running, `tts-takes engine stop` stops them now, and
 `TTS_TAKES_ENGINE_IDLE=0` stops each one right after use.
@@ -124,8 +130,17 @@ That keeps `script.txt`, `tts-takes.toml`, `lines/` (picks and notes), each take
 
 ### Review a recording
 
-In an Audio Notebook, **+ Add cell** appends a blank synthesis cell with the last voice settings.
-To insert one between experiments, use **Add synthesis cell** below the preceding cell.
+On the home screen, type a line in **Quick Lab**, select the engines you want to hear and click **Hear it**.
+Local engines start selected. Cloud engines require consent in **Model Hub** and explicit selection in Quick Lab.
+Use **Preview** in Model Hub to hear a sample without creating a project.
+
+In an Audio Notebook, **+ Add cell** at the top appends a blank synthesis cell with the last voice settings.
+The same button between cells inserts a new experiment there. Open **Details** for timing, loudness, pitch,
+seed and settings. The Production Script has one **Details** button for all lines.
+
+Use **Add voice** to configure a single voice, choose **Multiple voices** for a side-by-side comparison, or
+try several values for one setting in **Variations**. Chatterbox has one built-in voice. You can also choose
+project recordings or generate synthetic references from a ready Kokoro engine. Only use recordings with permission.
 
 Use the speed selector in the player to listen at 0.75× to 1.5×. The player keeps the original pitch
 and the timestamps of your notes. It processes speech locally and uses the browser’s built-in speed control
@@ -133,12 +148,17 @@ for recordings over three minutes or if the local processor is unavailable. The 
 
 In an Audio Notebook or Production Script, drag across the waveform to loop a phrase. Choose **Add note** or
 press `N`, write what you want to change, then press Enter. You can adjust the start and end in seconds.
-Click a saved timestamp to replay it, or its text to edit or delete the note. The speech bubble beside the
-take is for feedback on the whole recording.
+Click the colored bar under a waveform to open its note. Click the timestamp to replay it or the text to edit
+or delete it. The speech bubble beside the take opens all notes and lets you add feedback on the whole recording.
 
 Play one take and Shift-click Play on another to compare. Press `B` to switch between them. The **…** menu also
-lets you pin A and B, hide a take, or generate a variation. **Playback** opens loudness matching and A/B alignment.
+lets you pin A and B, hide a take, or generate a variation. Use **Match loudness** or press `L` to toggle level matching.
 To connect a cloud provider, open **Model Hub → Cloud & API keys**. Providers marked **Planned** are unavailable.
+Gemini TTS accepts a key here on both macOS and Linux. You can also set `GEMINI_API_KEY` or `GOOGLE_API_KEY`
+before starting Studio. Environment variables take priority over saved keys.
+
+Studio saves keys outside your projects. It uses Keychain on macOS when available. On Linux, or if Keychain
+is unavailable, it uses `~/.tts-takes/secrets.json` (plain text, owner-only permissions `0600`).
 
 Notebook feedback lives in `notebooks/*.lab.json`. Promoting an output copies its timed notes into the new
 script take. Each script take stores its ranges in the JSON file beside the WAV and shows them in `lines/<id>.md`.
@@ -358,8 +378,8 @@ does not send its name.
 More tools for working with you: `list_projects`, `list_notebooks`, `read_notebook`, `add_notebook_cell`,
 `fork_notebook_output`, `add_region_note`, `add_critique` and `slice_audio`. `slice_audio` cuts a range, with a little
 padding, into `<out>/.slices/`, which you can pass to a tool that can listen. The agent proposes and you decide:
-agents fork new candidates and leave critiques, but they don't overwrite or pick takes unless you ask. A critique
-shows under its take with **Try fix** and **×**. **Copy brief** on a notebook cell or script line copies a summary to
+agents fork new candidates and leave critiques, but they don't overwrite or pick takes unless you ask. Click the sparkles
+beside a take to review suggestions and choose **Try fix** or **×**. **Copy brief** on a notebook cell or script line copies a summary to
 paste into any agent. Changes an agent makes show up on the open page within a couple of seconds.
 
 ## The manifest
@@ -460,5 +480,6 @@ Licences were checked in December 2026. Check again if you depend on them.
 
 ## Status
 
-A small tool, used on real narration, tested on macOS (Apple Silicon). Linux should work; Windows is untested.
+We tested Studio with Kokoro on macOS (Apple Silicon) and Linux (ARM64 and emulated x86-64 in Docker).
+The Qwen3 MLX adapter requires Apple Silicon. Open folder uses Finder on macOS and `xdg-open` or `gio` on Linux desktops.
 Issues and engine adapters are welcome.

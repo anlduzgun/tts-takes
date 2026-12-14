@@ -36,7 +36,7 @@ def _project_refs(p: Project):
     items = []
     seen = set()
     for pat in ('refs/*', '*.wav'):
-        for full in sorted(glob.glob(os.path.join(p.root, pat))):
+        for full in sorted(glob.glob(os.path.join(glob.escape(p.root), pat))):
             if not os.path.isfile(full):
                 continue
             ext = os.path.splitext(full)[1].lower()
@@ -55,7 +55,7 @@ def _project_refs(p: Project):
                     'url': f'/api/projects/{projects.pid(p.config_path)}/audio/{rel}',
                 }
             )
-    for full in sorted(glob.glob(p.file('refs', '*@*.wav'))):
+    for full in sorted(glob.glob(os.path.join(glob.escape(p.file('refs')), '*@*.wav'))):
         name = os.path.basename(full)
         key = 'kokoro:' + name[:-4]
         items.append(

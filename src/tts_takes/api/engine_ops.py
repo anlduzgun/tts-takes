@@ -11,6 +11,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import platform
 import queue
 import re
 import secrets as pysecrets
@@ -491,7 +492,9 @@ def _hub_engines_static(project=None):
 
         voices = _engine_voices(project, s) if installed and s.voices == 'list' else []
         auth_status = None
-        if is_cloud:
+        if s.runtime.get('requires_apple_silicon') and not (sys.platform == 'darwin' and platform.machine() == 'arm64'):
+            availability = 'apple_silicon_only'
+        elif is_cloud:
             env_vars = tuple(s.auth.get('env_vars') or [])
             auth_status = secrets.provider_status(name, env_vars)
             availability = 'ready' if auth_status['configured'] else 'needs_key'
@@ -504,7 +507,7 @@ def _hub_engines_static(project=None):
                 'title': s.title,
                 'provider_type': s.provider_type,
                 'availability': availability,
-                'runnable': True,
+                'runnable': availability != 'apple_silicon_only',
                 'installed': installed,
                 'builtin': is_builtin,
                 'models_ready': models_ready,

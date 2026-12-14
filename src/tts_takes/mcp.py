@@ -1005,6 +1005,10 @@ def call(project, name, a, agent='claude'):
 def serve(config_path=None):
     """Speak MCP over stdin/stdout. `config_path`: the default project (None: every project on the list, chosen per
     call with `project`). The config is not read until a tool needs it."""
+    # Windows pipes may default to the system code page. MCP stdio always uses UTF-8.
+    for stream in (sys.stdin, sys.stdout):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', newline='\n')
     out = sys.stdout
     sys.stdout = sys.stderr  # anything printed by mistake goes to stderr, never into the protocol
     client = {'agent': agent_slug(os.environ.get('TTS_TAKES_AGENT') or 'agent')}
@@ -1028,6 +1032,9 @@ def serve(config_path=None):
         mid, method, params = msg.get('id'), msg.get('method'), msg.get('params') or {}
         if mid is None:
             continue  # a notification, e.g. notifications/initialized
+        if not isinstance(params, dict):
+            send({'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32602, 'message': 'params must be an object'}})
+            continue
         if method == 'initialize':
             info = params.get('clientInfo') if isinstance(params.get('clientInfo'), dict) else {}
             client['agent'] = agent_slug(info.get('name') or os.environ.get('TTS_TAKES_AGENT') or 'agent')

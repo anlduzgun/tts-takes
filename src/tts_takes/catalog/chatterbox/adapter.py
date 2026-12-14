@@ -47,6 +47,8 @@ class ChatterboxEngine(Engine):
             self.model = ChatterboxTTS.from_local(self._hf_weights(m, central), dev)
         # Chatterbox loads PerthNet itself; share that one instead of keeping a second copy in memory
         self.watermarker = getattr(self.model, 'watermarker', None)
+        # generate() replaces conds when it receives a reference. Keep the original voice for later takes.
+        self.builtin_voice = getattr(self.model, 'conds', None)
 
     def _hf_weights(self, m, central):
         """A folder with the weights of the pinned revision: an earlier download in the Hugging Face cache (HF_HOME),
@@ -73,6 +75,8 @@ class ChatterboxEngine(Engine):
         torch = self.torch
         torch.manual_seed(seed)
         with torch.inference_mode():  # keeps no autograd graph (it piles up on Apple Silicon MPS otherwise)
+            if self.builtin_voice is not None and not s.get('ref'):
+                self.model.conds = self.builtin_voice
             wav = self.model.generate(
                 text,
                 audio_prompt_path=s.get('ref'),

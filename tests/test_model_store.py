@@ -340,6 +340,27 @@ def test_weights_info_locations(env, monkeypatch):
     }
 
 
+@pytest.mark.parametrize(
+    'system, machine, supported', [('linux', 'arm64', False), ('darwin', 'x86_64', False), ('darwin', 'arm64', True)]
+)
+def test_hub_uses_server_hardware_for_mlx(env, monkeypatch, system, machine, supported):
+    monkeypatch.setattr(sys, 'platform', system)
+    monkeypatch.setattr('platform.machine', lambda: machine)
+    hub = {e['name']: e for e in engine_ops._hub_engines_static()}
+    assert hub['qwen3-tts']['runnable'] is supported
+    assert hub['qwen3-tts']['availability'] == ('installable' if supported else 'apple_silicon_only')
+    assert all(hub[name]['runnable'] for name in ('kokoro', 'piper', 'chatterbox', 'gemini-tts'))
+
+
+def test_old_installs_pick_up_platform_hints_without_reinstalling(env):
+    folder = _fake_installed(env['home'], 'kokoro', with_toml=True)
+    recipe = folder / 'engine.toml'
+    old = recipe.read_text(encoding='utf-8').replace('Fast on CPU', '~0.1x RTF (sub-second on Apple Silicon)')
+    recipe.write_text(old, encoding='utf-8')
+    assert specs.find('kokoro').specs['speed_note'] == 'Fast on CPU'
+    assert recipe.read_text(encoding='utf-8') == old
+
+
 def test_engine_disk_usage_and_hub_fields(env):
     _fake_installed(env['home'], 'piper')
     _piper_files(env['home'] / 'models' / 'piper')
@@ -362,7 +383,7 @@ def test_engine_disk_usage_and_hub_fields(env):
     )
     g = hub['gemini-tts']
     assert (g['download_dir'], g['weights_location'], g['weights_bytes'], g['venv_bytes']) == (None, 'none', 0, 0)
-    previews = [e for e in body['engines'] if not e['runnable']]
+    previews = [e for e in body['engines'] if e['availability'] in ('catalog_preview', 'connector_roadmap')]
     assert previews and all(
         (e['weights_bytes'], e['venv_bytes'], e['weights_path'], e['weights_location'], e['download_dir'])
         == (0, 0, None, 'none', None)

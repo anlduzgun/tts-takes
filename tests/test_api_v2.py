@@ -1,9 +1,14 @@
 """Integration tests for the FastAPI Audio Lab v2 backend (in-process via TestClient)."""
 
+import base64
 import io
+import json
 import os
+import stat
+import subprocess
 import sys
 import time
+import urllib.request
 
 import numpy as np
 import pytest
@@ -76,6 +81,76 @@ def test_model_hub_and_provider_secrets(client):
     assert r_del.status_code == 200 and r_del.json()['status']['configured'] is False
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX file permissions')
+def test_linux_cloud_key_to_notebook_audio(client, monkeypatch):
+    """Use the real key resolver, notebook and cloud adapter. Only the provider HTTP response is simulated."""
+    tc, root = client
+    monkeypatch.delenv('TTS_TAKES_SECRET_BACKEND')
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    provider = '/api/hub/providers/gemini-tts'
+    key = 'dummy-api-key-for-test-only'
+    requests = []
+
+    def respond(req, timeout):
+        requests.append((req.method, req.get_header('X-goog-api-key')))
+        if req.method == 'GET':
+            payload = {'models': [{'name': 'models/gemini-test-tts'}]}
+        else:
+            pcm = (np.sin(np.arange(12000) * 0.1) * 16000).astype('<i2').tobytes()
+            audio = {'data': base64.b64encode(pcm).decode(), 'mimeType': 'audio/L16;rate=24000'}
+            payload = {'candidates': [{'content': {'parts': [{'inlineData': audio}]}}]}
+        return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(urllib.request, 'urlopen', respond)
+    assert tc.get(provider + '/status').json()['preferred_storage'] == 'file'
+    saved = tc.post(provider + '/secret', json={'api_key': key, 'consent': False})
+    assert saved.json()['storage'] == 'file' and key not in saved.text
+    assert stat.S_IMODE((root / 'home' / 'secrets.json').stat().st_mode) == 0o600
+    project = root / 'studio'
+    config = {
+        'folder': str(project),
+        'title': 'Linux cloud',
+        'template': 'lab',
+        'takes': [{'name': 'test', 'engine': 'gemini-tts', 'voice': 'Charon'}],
+    }
+    pid = tc.post('/api/projects/create', json=config).json()['id']
+    base = f'/api/projects/{pid}'
+    nid = tc.get(base).json()['notebooks'][0]['id']
+    nb = tc.get(f'{base}/notebooks/{nid}').json()['notebook']
+    run = f'{base}/notebooks/{nid}/cells/{nb["cells"][0]["id"]}/run'
+    denied = tc.post(run, json={})
+    assert denied.status_code == 400 and 'consent' in denied.text and not requests
+    tc.post(provider + '/consent', json={'consent': True})
+    assert tc.post(provider + '/test', json={}).json()['ok']
+    job = _wait_job(tc, tc.post(run, json={}).json()['id'])
+    assert job['status'] == 'done', job
+    assert requests == [('GET', key), ('POST', key)]
+    audio = tc.get(f'{base}/audio/{job["result"][0]["file"]}')
+    assert audio.content.startswith(b'RIFF')
+    assert all(key.encode() not in f.read_bytes() for f in project.rglob('*') if f.is_file())
+    assert not tc.delete(provider + '/secret').json()['status']['configured']
+
+
+@pytest.mark.parametrize('opener', ['xdg-open', 'gio'])
+def test_linux_open_folder(client, monkeypatch, opener):
+    tc, root = client
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setenv('WAYLAND_DISPLAY', 'wayland-0')
+    monkeypatch.setattr('shutil.which', lambda name: f'/usr/bin/{name}' if name == opener else None)
+    calls = []
+    monkeypatch.setattr(subprocess, 'run', lambda cmd, **kwargs: calls.append(cmd))
+    clip = root / 'a take.wav'
+    clip.touch()
+    for path in (clip, root):
+        assert tc.post('/api/fs/reveal', json={'path': str(path)}).json()['ok']
+    expected = ['/usr/bin/xdg-open', str(root)] if opener == 'xdg-open' else ['/usr/bin/gio', 'open', str(root)]
+    assert calls == [expected, expected]
+    monkeypatch.delenv('WAYLAND_DISPLAY')
+    monkeypatch.delenv('DISPLAY', raising=False)
+    error = tc.post('/api/fs/reveal', json={'path': str(clip)})
+    assert error.status_code == 503 and str(root) in error.json()['detail'] and len(calls) == 2
+
+
 def test_project_notebook_range_audio_refs_and_export(client, monkeypatch):
     tc, tmp_path = client
     tc.post('/api/hub/providers/gemini-tts/secret', json={'api_key': 'AIzaSyTestKeySecret9999', 'consent': True})
@@ -108,7 +183,7 @@ def test_project_notebook_range_audio_refs_and_export(client, monkeypatch):
 
     monkeypatch.setattr(notebooks, 'synth_single', fake_synth)
 
-    proj_dir = tmp_path / 'cosmos-film'
+    proj_dir = tmp_path / 'Ses çalışma [01]'
     export_dir = tmp_path / 'cosmos-export'
     r_new = tc.post(
         '/api/projects/create',
@@ -159,7 +234,7 @@ def test_project_notebook_range_audio_refs_and_export(client, monkeypatch):
 
     # Safe folder browse & presets
     br = tc.get('/api/fs/browse', params={'path': str(tmp_path)}).json()
-    assert any(d['name'] == 'cosmos-film' and d['is_project'] for d in br['dirs'])
+    assert any(d['name'] == proj_dir.name and d['is_project'] for d in br['dirs'])
     pr = tc.post('/api/presets', json={'name': 'Doc Voice', 'engine': 'gemini-tts', 'settings': {'voice': 'Kore'}}).json()
     assert len(tc.get('/api/presets').json()['presets']) == 1
     assert tc.delete(f'/api/presets/{pr["preset"]["id"]}').status_code == 200
