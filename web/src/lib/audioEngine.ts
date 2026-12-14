@@ -99,6 +99,7 @@ class StudioAudioEngine {
   private elementUrl: string | null = null
   private pendingSeek: number | null = null
   private elementToken = 0
+  private elClock: { raw: number; rawPerf: number; out: number } | null = null
 
   private mode: 'element' | 'buffer' = 'element'
   private bufs: SlotBuffers | null = null
@@ -153,16 +154,24 @@ class StudioAudioEngine {
     })
     this.audio.addEventListener('play', () => {
       if (this.mode !== 'element' || this.audio.paused || !this.state.track) return
+      this.elClock = null
       this.patch({ playing: true })
       this.startTick()
     })
     this.audio.addEventListener('pause', () => {
+      this.elClock = null
       if (this.mode !== 'element' || !this.audio.paused) return
       this.patch({ playing: false })
       this.stopTick()
       this.emitTime()
     })
+    for (const ev of ['seeking', 'seeked', 'waiting', 'stalled', 'ratechange', 'emptied'] as const) {
+      this.audio.addEventListener(ev, () => {
+        this.elClock = null
+      })
+    }
     this.audio.addEventListener('ended', () => {
+      this.elClock = null
       if (this.mode !== 'element') return
       const s = this.state
       if (s.loopEnabled && s.loopStart !== null && s.loopEnd !== null) {
@@ -232,7 +241,30 @@ class StudioAudioEngine {
       return this.bufPos
     }
     if (this.pendingSeek !== null) return this.pendingSeek
-    return this.audio.currentTime || 0
+    const raw = this.audio.currentTime || 0
+    if (this.audio.paused || this.audio.ended || this.audio.readyState < 3) {
+      this.elClock = null
+      return raw
+    }
+    const now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000
+    const rate = this.audio.playbackRate || 1
+    const dur = Number.isFinite(this.audio.duration) ? this.audio.duration : this.state.duration || Infinity
+    if (!this.elClock) {
+      this.elClock = { raw, rawPerf: now, out: Math.min(raw, dur) }
+      return this.elClock.out
+    }
+    if (raw !== this.elClock.raw) {
+      const jumped = Math.abs(raw - this.elClock.out) > 0.35 || raw < this.elClock.raw
+      const out = Math.min(jumped ? raw : Math.max(raw, this.elClock.out), dur)
+      this.elClock = { raw, rawPerf: now, out }
+      return out
+    }
+    // Interpolate smoothly between coarse HTMLAudioElement.currentTime ticks (especially under
+    // createMediaElementSource at 1.0x), capped at +0.30s so a real buffer stall never runs away.
+    const target = raw + Math.min(0.3, Math.max(0, now - this.elClock.rawPerf) * rate)
+    const out = Math.min(Math.max(this.elClock.out, target), dur)
+    this.elClock = { raw, rawPerf: this.elClock.rawPerf, out }
+    return out
   }
 
   private emitTime() {
@@ -705,6 +737,7 @@ class StudioAudioEngine {
     }
     this.audio.defaultPlaybackRate = rate
     this.audio.playbackRate = rate
+    this.elClock = null
     this.applyGain()
     if (this.audio.readyState >= 1 && sameSrc) {
       const d = this.audio.duration
@@ -805,9 +838,11 @@ class StudioAudioEngine {
         this.startGen(this.sourceSlot(), t)
       }
     } else if (this.audio.readyState >= 1) {
+      this.elClock = null
       this.audio.currentTime = t
       this.pendingSeek = null
     } else {
+      this.elClock = null
       this.pendingSeek = t
     }
     this.emitTime()
