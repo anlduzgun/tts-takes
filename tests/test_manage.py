@@ -169,7 +169,10 @@ def test_model_download_rejects_a_wrong_file(tmp_path):
 
 
 def test_init_comments_out_takes_of_missing_engines(env, monkeypatch):
-    import tomllib
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:
+        import tomli as tomllib
 
     from tts_takes import cli
 
