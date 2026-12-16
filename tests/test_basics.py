@@ -14,11 +14,11 @@ from tts_takes.project import parse_script, spoken  # noqa: E402
 def test_browser_waits_for_studio_ready(monkeypatch):
     import webbrowser
 
-    from tts_takes import cli, server
+    from tts_takes import cli
 
     checks = iter([False, False, True])
     opened = []
-    monkeypatch.setattr(server, 'running', lambda port: next(checks))
+    monkeypatch.setattr(cli, '_studio_running', lambda port: next(checks))
     monkeypatch.setattr(webbrowser, 'open', opened.append)
     monkeypatch.setattr(cli.time, 'sleep', lambda _: None)
     cli._open_when_ready(8765, 'http://localhost:8765/projects/demo')

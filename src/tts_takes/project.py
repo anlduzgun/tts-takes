@@ -97,7 +97,9 @@ class Project:
         for l in self.lines:
             l['spoken'] = spoken(l['text'], self.pronounce)
             l['marks'] = [spoken(m, self.pronounce) for m in re.findall(r'\[\[(.+?)\]\]', l['text'])]
-        self.takes = self._takes(c.get('takes', []))
+        takes = c.get('takes', [])
+        self.engine_classes = frozenset(t['engine'] for t in takes if isinstance(t.get('engine'), str) and ':' in t['engine'])
+        self.takes = self._takes(takes)
 
     def path(self, p):
         return p if os.path.isabs(p) else os.path.normpath(os.path.join(self.root, os.path.expanduser(p)))
@@ -113,7 +115,7 @@ class Project:
                 raise SystemExit('every [[takes]] entry needs a name and an engine')
             if not re.fullmatch(r'[A-Za-z0-9_.-]+', name):
                 raise SystemExit(f'take name "{name}": use letters, digits, - _ . only')
-            defaults = find(eng).defaults
+            defaults = find(eng, project=self).defaults
             seeds = sp.pop('seeds', None) or [sp.pop('seed', 7)]
             sp.pop('seed', None)
             note = sp.pop('note', '')

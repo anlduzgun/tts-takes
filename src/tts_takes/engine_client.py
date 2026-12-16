@@ -15,6 +15,7 @@ import json
 import os
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -35,10 +36,27 @@ class EngineError(RuntimeError):
 
 
 def run_dir():
+    explicit = os.environ.get('TTS_TAKES_RUN')
     default = 'tts-takes' if os.name == 'nt' else f'tts-takes-{os.getuid()}'
-    d = os.environ.get('TTS_TAKES_RUN') or os.path.join(tempfile.gettempdir(), default)
+    d = explicit or os.path.join(tempfile.gettempdir(), default)
     os.makedirs(d, mode=0o700, exist_ok=True)
+    if not explicit and os.name != 'nt':
+        _check_private(d)
     return d
+
+
+def _check_private(d):
+    """The shared temporary folder (/tmp on Linux) is open to every user, and the default name is easy to guess: the
+    folder for this user's sockets and logs must be one this user owns, not a link, and closed to others. Otherwise
+    another user could have made it first, to put a socket of theirs (or a link to a file of yours) in its place."""
+    st = os.lstat(d)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise SystemExit(
+            f'{d} is not a folder of yours (another user may have made it): remove it, or set TTS_TAKES_RUN to a '
+            'folder of your own'
+        )
+    if st.st_mode & 0o077:
+        os.chmod(d, 0o700)
 
 
 def idle_seconds():
@@ -48,8 +66,35 @@ def idle_seconds():
         return float(IDLE_DEFAULT)
 
 
+_LOCAL_ENGINES = {'chatterbox', 'piper', 'qwen3-tts', 'kokoro'}
+_PROVIDER_SECRETS = {
+    'GEMINI_API_KEY',
+    'GOOGLE_API_KEY',
+    'GOOGLE_APPLICATION_CREDENTIALS',
+    'ELEVENLABS_API_KEY',
+    'OPENAI_API_KEY',
+    'ANTHROPIC_API_KEY',
+    'AZURE_SPEECH_KEY',
+    'GITHUB_TOKEN',
+    'GH_TOKEN',
+}
+
+
+def local_env():
+    """Limit accidental credential inheritance. Keep HF, device, proxy and package index settings."""
+    return {k: v for k, v in os.environ.items() if k.upper() not in _PROVIDER_SECRETS}
+
+
+def _worker_env(name):
+    env = local_env() if name in _LOCAL_ENGINES else os.environ.copy()
+    env['TTS_TAKES_MODELS_DIR'] = _models_root()
+    return env
+
+
 def _config(spec, options):
     opts = {k: v for k, v in (options or {}).items() if k != 'python'}
+    if spec.name in _LOCAL_ENGINES:
+        opts.pop('api_key', None)
     return {'adapter': spec.adapter, 'folder': spec.folder, 'options': opts, 'spec': spec.data}
 
 
@@ -64,7 +109,7 @@ def _models_root():
 def _key(python, config):
     env = {k: v for k, v in os.environ.items() if k.startswith(('TTS_TAKES_', 'HF_')) and k not in ('TTS_TAKES_YES',)}
     # the models folder may come from the preferences rather than the environment: a changed one is a new process
-    blob = json.dumps([__version__, python, config, env, _models_root()], sort_keys=True, default=str)
+    blob = json.dumps([__version__, 'env-v2', python, config, env, _models_root()], sort_keys=True, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()[:12]
 
 
@@ -149,7 +194,7 @@ class StdioConnection(Connection):
                 stdout=subprocess.PIPE,
                 stderr=log,
                 encoding='utf-8',
-                env={**os.environ, 'PYTHONIOENCODING': 'utf-8', 'TTS_TAKES_MODELS_DIR': _models_root()},
+                env={**_worker_env(name), 'PYTHONIOENCODING': 'utf-8'},
             )
         self.r, self.w = self.proc.stdout, self.proc.stdin
 
@@ -201,7 +246,7 @@ class Engine:
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,  # outlives this command, so the next one finds the model loaded
-                env={**os.environ, 'TTS_TAKES_MODELS_DIR': _models_root()},  # looks where the page downloads to
+                env=_worker_env(self.name),
             )
         _reap()
         _children.append(proc)

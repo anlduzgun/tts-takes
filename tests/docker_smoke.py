@@ -8,6 +8,14 @@ from pathlib import Path
 
 
 def check(port, container, projects, verify, audio):
+    info = json.loads(subprocess.check_output(['docker', 'inspect', container]))[0]
+    host = info['HostConfig']
+    assert not host['Privileged'] and 'ALL' in host['CapDrop']
+    assert 'no-new-privileges:true' in host['SecurityOpt']
+    assert info['NetworkSettings']['Ports']['8765/tcp'] == [{'HostIp': '127.0.0.1', 'HostPort': str(port)}]
+    status = subprocess.check_output(['docker', 'exec', container, 'cat', '/proc/1/status'], text=True)
+    fields = dict(line.split(':', 1) for line in status.splitlines() if ':' in line)
+    assert int(fields['Uid'].split()[1]) != 0 and int(fields['CapEff'], 16) == 0 and int(fields['NoNewPrivs']) == 1
     base = f'http://127.0.0.1:{port}'
     title = 'Studio QA [01]'
     note = 'İstanbul · 音声 🎧'

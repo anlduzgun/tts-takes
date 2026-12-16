@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 
+from .engine_client import local_env
 from .specs import catalog_folder, find, home, known, read
 
 IGNORE = shutil.ignore_patterns('venv', '__pycache__', '*.pyc', '.git')
@@ -43,7 +44,7 @@ def _uv():
 def _run(cmd):
     """Run a command, its output going to the terminal. Tests replace this."""
     print('  $ ' + ' '.join(cmd), flush=True)
-    if subprocess.call(cmd) != 0:
+    if subprocess.call(cmd, env=local_env()) != 0:
         raise SystemExit(f'failed: {" ".join(cmd)}')
 
 

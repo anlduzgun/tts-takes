@@ -28,7 +28,7 @@ def list_file():
 
 
 def pid(config):
-    """A short, stable id for a project, used in its page's address (/p/<id>/)."""
+    """A short, stable id for a project, used in its Studio address (/projects/<id>)."""
     return hashlib.sha1(os.path.abspath(config).encode()).hexdigest()[:10]
 
 

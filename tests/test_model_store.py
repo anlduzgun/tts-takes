@@ -171,7 +171,7 @@ def test_hf_local_dir_and_allow_patterns(env):
     c, q = specs.find('chatterbox'), specs.find('qwen3-tts')
     assert c.hf_local_dir() == str(env['home'] / 'models' / 'chatterbox' / 'ResembleAI--chatterbox')
     assert engine_ops.hf_allow_patterns(c) == list(c.models['files'])  # pinned revision: exactly its files
-    assert engine_ops.hf_allow_patterns(q) is None  # no revision: the whole snapshot
+    assert engine_ops.hf_allow_patterns(q) is None  # pinned full snapshot
     spec = specs.EngineSpec({'name': 'x', 'models': {'hf_repo': 'a/b', 'allow_patterns': ['*.json']}}, 'test')
     assert engine_ops.hf_allow_patterns(spec) == ['*.json']
     assert engine_ops.parse_size('about 1.3 GB') == 1_300_000_000
@@ -678,7 +678,7 @@ def test_setup_cancel_mid_download(env, monkeypatch):
     _tone_engine(env)
     started = threading.Event()
     monkeypatch.setattr(models, 'CHUNK', 1024)
-    monkeypatch.setattr(models.urllib.request, 'urlopen', lambda url: SlowResponse(started))
+    monkeypatch.setattr(models.urllib.request, 'urlopen', lambda url, timeout: SlowResponse(started))
     tc = TestClient(create_app())
     job = tc.post('/api/hub/engines/tone/setup', json={'confirm': True}).json()
     assert started.wait(5)
@@ -804,7 +804,7 @@ def test_setup_downloads_a_hugging_face_model_into_the_store(env, fake_hf):
     assert job['status'] == 'done', job
     repo = q.models['hf_repo']
     assert job['result'] == {'engine': 'qwen3-tts', 'installed': False, 'downloaded': repo, 'weights_path': dest}
-    assert open(fake_hf).read() == repr((repo, None, dest, None))  # the whole snapshot, no revision
+    assert open(fake_hf).read() == repr((repo, q.models['revision'], dest, None))  # pinned full snapshot
     assert os.path.exists(os.path.join(dest, 'config.json'))
     expected_mb = f'{engine_ops.parse_size(q.models.get("size")) / 1e6:.0f}'
     assert any(m.startswith(f'Downloading {repo}: ') and m.endswith(f' / ~{expected_mb} MB') for m in job['logs']), job['logs']
@@ -1059,7 +1059,8 @@ def test_piper_and_qwen3_descriptions(store, monkeypatch):
     assert p.runtime == {'kind': 'python', 'python': '3.11', 'packages': ['piper-tts>=1.2.0'], 'module': 'piper'}
     files = p.model_files()
     assert [f['file'] for f in files] == PIPER_FILES
-    base = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/'
+    base = 'https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/'
+    assert all(len(bytes.fromhex(f['sha256'])) == 32 for f in files)
     assert all(f['url'].startswith(base) and f['url'].endswith('/' + f['file']) for f in files)
     assert [models._url(p, f) for f in files] == [f['url'] for f in files]
 
@@ -1430,8 +1431,8 @@ def test_qwen3_asks_before_downloading(store, monkeypatch):
     mod = _adapter('qwen3-tts')
     asked, got = [], []
 
-    def snapshot_download(repo_id, local_dir):
-        got.append((repo_id, local_dir))
+    def snapshot_download(repo_id, local_dir, revision):
+        got.append((repo_id, local_dir, revision))
         with open(os.path.join(local_dir, 'config.json'), 'w') as f:
             f.write('{}')
 
@@ -1449,13 +1450,17 @@ def test_qwen3_asks_before_downloading(store, monkeypatch):
     assert len(asked) == 1  # not interactive: not even asked
 
     monkeypatch.setattr(mod, 'ask', lambda q: True)
-    assert eng._ensure_model(QWEN_REPO) == want and got == [(QWEN_REPO, want)]
+    assert eng._ensure_model(QWEN_REPO) == want and got == [(QWEN_REPO, want, eng.spec['models']['revision'])]
     monkeypatch.setattr(mod, 'ask', lambda q: pytest.fail('asked although it is there'))
     assert eng._ensure_model(QWEN_REPO) == want and len(got) == 1
 
     # an earlier download in the Hugging Face cache is reused as it is (Model Hub counts it as downloaded too)
     snap = store / 'hf' / 'snapshots' / 'abc123'
-    cached = lambda repo, f: str(snap / f) if repo == QWEN_DESIGN else None
+
+    def cached(repo, f, revision):
+        assert revision == eng.spec['models']['revisions'][repo]
+        return str(snap / f) if repo == QWEN_DESIGN else None
+
     hub = _module('huggingface_hub', snapshot_download=snapshot_download, try_to_load_from_cache=cached)
     monkeypatch.setitem(sys.modules, 'huggingface_hub', hub)
     assert eng._ensure_model(QWEN_DESIGN) == str(snap) and len(got) == 1
@@ -1643,6 +1648,7 @@ def test_chatterbox_central_store(store, monkeypatch):
 
     def engine():
         e = _engine(mod, 'ChatterboxEngine', 'chatterbox', {'device': 'cpu'})
+        e.spec['models']['sha256'] = {f: hashlib.sha256(b'x').hexdigest() for f in m['files']}
         e.load()
         return e
 
@@ -1653,9 +1659,17 @@ def test_chatterbox_central_store(store, monkeypatch):
     engine()
     assert loaded == [str(central)] and asked == []
 
+    (central / 'conds.pt').write_bytes(b'corrupted')
+    with pytest.raises(SystemExit, match=r'conds.pt: SHA-256 mismatch'):
+        engine()
+    assert loaded == [str(central)]  # no loading or silent replacement of the damaged file
+
     # one missing there, an earlier download in the Hugging Face cache: that one is reused, nothing downloaded
     (central / m['files'][-1]).unlink()
     snap = store / 'hf' / 'snapshots' / m['revision']
+    snap.mkdir(parents=True)
+    for f in m['files']:
+        (snap / f).write_bytes(b'x')
     hub.try_to_load_from_cache = lambda repo, f, revision=None: str(snap / f)
     hub.hf_hub_download = lambda repo, f, revision=None: got.append((repo, f, revision)) or str(snap / f)
     engine()
@@ -1671,9 +1685,92 @@ def test_chatterbox_central_store(store, monkeypatch):
 
     # a yes downloads the pinned revision into the central store, not the Hugging Face cache
     monkeypatch.setattr(mod, 'ask', lambda q: True)
-    hub.snapshot_download = lambda repo, revision=None, local_dir=None, allow_patterns=None: got.append(
-        ('snapshot', repo, revision, local_dir, allow_patterns)
-    )
+
+    def download(repo, revision, local_dir, allow_patterns):
+        got.append(('snapshot', repo, revision, local_dir, allow_patterns))
+        (central / 'conds.pt').write_bytes(b'x')
+
+    hub.snapshot_download = download
     engine()
     assert got[-1] == ('snapshot', 'ResembleAI/chatterbox', m['revision'], str(central), list(m['files']))
     assert loaded[-1] == str(central)
+
+
+@pytest.mark.parametrize('platform,machine,count', [('linux', 'x86_64', 3), ('darwin', 'arm64', 4)])
+def test_all_qwen_choices_are_pinned(store, monkeypatch, platform, machine, count):
+    monkeypatch.setattr(sys, 'platform', platform)
+    monkeypatch.setattr('platform.machine', lambda: machine)
+    monkeypatch.setenv('TTS_TAKES_MODELS_DIR', str(store / 'empty'))
+    spec = specs.find('qwen3-tts')
+    model = spec.models
+    assert model['revision'] == model['revisions'][model['hf_repo']]
+    choices = spec.controls['model']['options']
+    assert len(choices) == count and engine_ops.hf_allow_patterns(spec) is None
+    downloads = []
+
+    def snapshot_download(repo_id, revision, local_dir):
+        assert len(bytes.fromhex(revision)) == 20
+        assert revision == model['revisions'][repo_id]
+        downloads.append(repo_id)
+
+    mod = _adapter('qwen3-tts')
+    engine = _engine(mod, 'Qwen3TTSEngine', 'qwen3-tts')
+    monkeypatch.setattr(mod, 'ask', lambda q: True)
+    monkeypatch.setitem(sys.modules, 'huggingface_hub', _module('huggingface_hub', snapshot_download=snapshot_download))
+    for repo in choices:
+        engine._ensure_model(repo)
+    with pytest.raises(SystemExit, match='No pinned revision'):
+        engine._ensure_model('unlisted/model')
+    assert downloads == choices
+
+
+def test_incomplete_model_preserves_previous_file_and_other_downloads(tmp_path, monkeypatch):
+    import io
+
+    destination = tmp_path / 'voice.onnx'
+    destination.write_bytes(b'keep')
+    other = tmp_path / 'voice.onnx.part'
+    other.write_bytes(b'other')
+
+    def open_download(url, timeout):
+        assert timeout > 0
+        response = io.BytesIO(b'partial')
+        response.headers = {'Content-Length': '40'}
+        return response
+
+    monkeypatch.setattr(models.urllib.request, 'urlopen', open_download)
+    with pytest.raises(SystemExit, match='incomplete download'):
+        models.download_file('https://example.invalid/voice', str(destination))
+    assert destination.read_bytes() == b'keep' and other.read_bytes() == b'other'
+    assert set(tmp_path.iterdir()) == {destination, other}
+
+
+def test_catalog_chatterbox_requires_matching_hashes(env, monkeypatch):
+    spec = specs.find('chatterbox')
+    assert set(spec.models['files']) == set(spec.models['sha256'])
+    assert all(len(bytes.fromhex(value)) == 32 for value in spec.models['sha256'].values())
+    monkeypatch.setattr(engine_ops, 'engine_python', lambda project, engine: sys.executable)
+
+    def simulate_download(*args, **kwargs):
+        for name in spec.models['files']:
+            _write(os.path.join(spec.hf_local_dir(), name), b'invalid')
+
+    monkeypatch.setattr(engine_ops, '_run_cancellable', simulate_download)
+    with pytest.raises(SystemExit, match='SHA-256 mismatch'):
+        engine_ops.fetch_weights(spec, lambda *a, **kw: None)
+
+
+def test_doctor_checks_managed_files_before_reporting_ready(env, capsys):
+    from tts_takes import doctor
+
+    spec = specs.find('chatterbox')
+    spec.models['sha256'] = {name: hashlib.sha256(b'good').hexdigest() for name in spec.models['files']}
+    for name in spec.models['files']:
+        _write(os.path.join(spec.hf_local_dir(), name), b'good')
+    assert doctor._models(spec, {}, sys.executable, None) == 0
+    assert 'SHA-256 verified' in capsys.readouterr().out
+    _write(os.path.join(spec.hf_local_dir(), 'conds.pt'), b'changed')
+    assert doctor._models(spec, {}, sys.executable, None) == 1
+    assert 'conds.pt: SHA-256 mismatch' in capsys.readouterr().out
+    assert doctor._models(spec, {'model_dir': str(env['tmp'] / 'elsewhere')}, sys.executable, None) == 1
+    assert 'missing' in capsys.readouterr().out

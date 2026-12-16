@@ -178,3 +178,53 @@ def test_private_stdio_batch(env, monkeypatch):
     finally:
         c.close()
     assert c.proc.returncode == 0
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Windows has no engine sockets and no shared /tmp')
+def test_socket_folder_in_the_shared_temp_folder_must_be_yours(tmp_path, monkeypatch):
+    monkeypatch.delenv('TTS_TAKES_RUN', raising=False)
+    monkeypatch.setattr(tempfile, 'gettempdir', lambda: str(tmp_path))
+    d = tmp_path / f'tts-takes-{os.getuid()}'
+    assert engine_client.run_dir() == str(d) and (d.stat().st_mode & 0o777) == 0o700
+    d.chmod(0o755)  # made open by hand (or by an older version): closed again
+    engine_client.run_dir()
+    assert (d.stat().st_mode & 0o777) == 0o700
+
+    # made first by someone else, or a link to somewhere else: refused, never used
+    other = tmp_path / 'elsewhere'
+    other.mkdir()
+    shutil.rmtree(d)
+    d.symlink_to(other)
+    with pytest.raises(SystemExit, match='not a folder of yours'):
+        engine_client.run_dir()
+    real_uid = os.getuid()
+    monkeypatch.setattr(os, 'getuid', lambda: real_uid + 1)
+    (tmp_path / f'tts-takes-{real_uid + 1}').mkdir(mode=0o700)  # owned by the real user, not by "this" one
+    with pytest.raises(SystemExit, match='not a folder of yours'):
+        engine_client.run_dir()
+
+
+@pytest.mark.parametrize('stdio', [True, pytest.param(False, marks=pytest.mark.skipif(os.name == 'nt', reason='Unix socket'))])
+def test_local_worker_does_not_inherit_provider_keys(env, monkeypatch, stdio):
+    monkeypatch.setattr(engine_client, 'USE_STDIO', stdio)
+    monkeypatch.setenv('GEMINI_API_KEY', 'fake-gemini')
+    monkeypatch.setenv('OPENAI_API_KEY', 'fake-openai')
+    monkeypatch.setenv('HF_TOKEN', 'fake-hf')
+    monkeypatch.setenv('TTS_TAKES_MODELS_DIR', str(env / 'weights'))
+    path = env / 'fake_engine.py'
+    path.write_text(
+        FAKE.replace(
+            "        log('fake model loaded')",
+            """        assert 'api_key' not in self.options
+        assert 'GEMINI_API_KEY' not in os.environ and 'OPENAI_API_KEY' not in os.environ
+        assert os.environ['HF_TOKEN']=='fake-hf'
+        assert os.environ['TTS_TAKES_MODELS_DIR'].endswith('weights')""",
+        )
+    )
+    spec = find('chatterbox')
+    spec.adapter = 'fake_engine:Fake'
+    spec.folder = str(env)
+    worker = engine_client.Engine('chatterbox', spec, sys.executable, {'api_key': 'unused'})
+    assert worker.call('load')['fresh']
+    assert engine_client._worker_env('gemini-tts')['GEMINI_API_KEY'] == 'fake-gemini'
+    assert engine_client._worker_env('third-party')['OPENAI_API_KEY'] == 'fake-openai'

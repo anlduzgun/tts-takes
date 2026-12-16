@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- Retired the original HTML listening server. `tts-takes listen` now always opens Studio. Existing `/p/<id>/`
+  bookmarks redirect to the same project, and older scripts can still pass `--legacy`.
+- Removed unused Studio client helpers, the unused WaveSurfer dependency, obsolete screenshots and unused
+  showcase styles and icons. TypeScript now checks for unused local declarations and parameters.
+
+- Pinned the Piper starter voices and all seven Qwen3-TTS choices. Verified Chatterbox weights before loading
+  and added a checksum check to `doctor`. Interrupted or invalid file downloads preserve existing files.
+- Limited cloud credentials inherited by local workers. MCP setup saves only connection settings and preserves
+  unrelated servers. Invalid configuration files and symbolic links are left untouched.
+- Pinned GitHub Actions and Docker base images, restricted Pages write access to deployment, and added weekly
+  dependency checks. The optional Studio container uses hash-checked Python packages and drops Linux capabilities.
+- Added regression tests for agent-created takes, export, failed generation, engine isolation and model integrity.
+  CI measures Python branch coverage including engine subprocesses.
+
+- Studio checks the scheme, host and port of browser requests that change data. Studio and MCP only use custom
+  engine classes declared by the current project, even when another project has already loaded the class.
+- Studio verifies Keychain updates before confirming a save. If verification fails, it reports the error and
+  keeps the new key out of the local file. Environment overrides are shown in Model Hub.
+- Reference audio requests stay inside the project’s reference folder. Vault notes require Markdown, and
+  local engine processes check ownership and permissions on their default socket directory.
+
 ## 0.5.0 — Audio Lab v2
 
 - **Platforms.** Tested on macOS and Linux. Windows support is in development.

@@ -685,3 +685,145 @@ def test_docker_mcp_snippets_connect_to_running_studio(collab_env, monkeypatch):
         assert snippets[key].endswith(' -- docker exec -i test-studio tts-takes mcp')
     assert tomllib.loads(snippets['codex_toml'])['mcp_servers']['tts-takes'] == {'command': 'docker', 'args': args}
     assert json.loads(snippets['mcp_json'])['mcpServers']['tts-takes'] == {'command': 'docker', 'args': args}
+
+
+def test_agent_script_take_roundtrip_and_export(collab_env, monkeypatch, capsys):
+    """Exercise generation and the real take store, substituting only the speech model."""
+    from tts_takes import generate
+
+    project = collab_env['p1']
+    calls = []
+
+    def synth(project, engine, jobs, log):
+        calls.append(engine)
+        for job in jobs:
+            _make_wav(job['out'], freq=320)
+
+    monkeypatch.setattr(generate, 'run_engine', synth)
+    base = {'line': '01', 'base': 'k-adam'}
+    for options, reason in [
+        ({'engine': 'gemini-tts'}, 'consent'),
+        ({'settings': {'no_such_option': 1}}, 'no setting'),
+        ({'settings': ['bad']}, 'object'),
+        ({}, 'same way'),
+        ({'base': 'missing'}, 'no take'),
+    ]:
+        with pytest.raises(SystemExit, match=reason):
+            mcp.call(project, 'make_take', {**base, **options}, agent='codex')
+    assert not calls
+
+    result = mcp.call(project, 'make_take', {**base, 'settings': {'speed': 0.88}, 'why': 'Slower ending'}, agent='codex')
+    variant = result['made']
+    assert calls == ['kokoro'] and result['new']['made_from'] == 'k-adam'
+    assert result['new']['by'] == 'codex' and result['new']['why'] == 'Slower ending'
+    target = {'line': '01', 'take': variant}
+    mcp.call(project, 'note', {**target, 'text': 'Keep this pace.'}, agent='codex')
+    mcp.call(project, 'pick', target, agent='codex')
+    with pytest.raises(SystemExit, match='give .*line'):
+        mcp.call(project, 'reply', {'text': 'Oops', 'takes': [variant]})
+    with pytest.raises(SystemExit, match='has no take'):
+        mcp.call(project, 'reply', {'text': 'Oops', 'line': '01', 'takes': ['missing']})
+    reply = mcp.call(project, 'reply', {'text': 'Ready', 'line': '01', 'takes': [variant]}, agent='codex')
+    assert reply['ok'] and mcp.call(project, 'get_messages', {'include_done': True})
+    (line,) = mcp.call(project, 'overview', {'line': '01'})['lines']
+    assert line['pick'] == variant and line['history']
+    take = next(t for t in line['takes'] if t['take'] == variant)
+    assert take['note'] == 'Keep this pace.' and take['settings']['speed'] == 0.88
+
+    cli.main(['status', project.config_path])
+    assert variant in capsys.readouterr().out
+    destination = collab_env['tmp'] / 'finished'
+    cli.main(['export', project.config_path, '--to', str(destination), '--apply-gain'])
+    assert (destination / 'manifest.json').is_file() and len(list(destination.glob('*.wav'))) == 1
+
+
+def test_generation_preserves_completed_takes_and_old_notes(collab_env, monkeypatch):
+    from tts_takes import generate
+
+    project = collab_env['p1']
+    before = project.store.take('01', 'k-adam')
+    project.store.note('01', 'k-adam', 'Original text')
+    project.store.pick('01', 'k-adam')
+    assert generate.generate(project) == 0
+    assert generate.plan(project, take_names=['unselected']) == ({}, {})
+    assert generate.plan(project, line_ids=['unselected']) == ({}, {})
+    project.lines[0].update(text='A new line.', spoken='A new line.')
+    project.lines.append({**project.lines[0], 'id': '02'})
+
+    def partial(project, engine, jobs, log):
+        _make_wav(jobs[0]['out'])
+        raise SystemExit('engine stopped')
+
+    monkeypatch.setattr(generate, 'run_engine', partial)
+    with pytest.raises(SystemExit, match='engine stopped'):
+        generate.generate(project)
+    assert not os.path.exists(project.file('.busy.json'))
+    saved = project.store.picks()['01']
+    assert saved != 'k-adam' and project.store.notes()['01/' + saved] == 'Original text'
+    assert project.store.take('01', saved)['text'] == before['text']
+    assert project.store.take('01', 'k-adam')['text'] == 'A new line.'
+    assert not project.store.take('02', 'k-adam')
+    _, todo = generate.plan(project)
+    assert [j['meta']['line'] for j in todo['kokoro']] == ['02']
+
+
+def test_reference_generation_reuses_synthetic_audio(collab_env):
+    from tts_takes import generate
+
+    project = collab_env['p1']
+    settings = {'ref': 'kokoro:am_adam@0.9'}
+    resolved, job = generate.resolve_ref(project, settings)
+    assert resolved['ref'] == job['out'] and job['settings']['speed'] == 0.9
+    _make_wav(job['out'])
+    assert generate.resolve_ref(project, settings) == (resolved, None)
+    assert generate.resolve_ref(project, resolved) == (resolved, None)
+    with pytest.raises(SystemExit, match='reference clip not found'):
+        generate.resolve_ref(project, {'ref': 'missing.wav'})
+    with pytest.raises(SystemExit, match='write kokoro'):
+        generate.resolve_ref(project, {'ref': 'kokoro:bad'})
+
+
+def test_mcp_setup_only_saves_connection_settings(collab_env, monkeypatch):
+    from pathlib import Path
+
+    from tts_takes import doctor
+
+    project = collab_env['p1']
+    path = Path(project.root) / '.mcp.json'
+    existing = {'mcpServers': {'other': {'command': 'existing'}}}
+    path.write_text(json.dumps(existing), encoding='utf8')
+    monkeypatch.setenv('TTS_TAKES_YES', '1')
+    monkeypatch.setenv('TTS_TAKES_API_KEY', 'fake-key')
+    monkeypatch.setenv('HF_TOKEN', 'fake-hf')
+    monkeypatch.setenv('HF_HOME', str(collab_env['tmp'] / 'şarkı'))
+    monkeypatch.setenv('TTS_TAKES_KOKORO_DIR', str(collab_env['tmp'] / 'voices'))
+    monkeypatch.delenv('TTS_DOCKER_CONTAINER', raising=False)
+    doctor.connect_claude(project.config_path)
+    servers = json.loads(path.read_text(encoding='utf8'))['mcpServers']
+    assert servers['other'] == existing['mcpServers']['other']
+    env = servers['tts-takes']['env']
+    assert env == TestClient(create_app()).get('/api/agents/config').json()['env']
+    assert env['HF_HOME'].endswith('şarkı') and env['TTS_TAKES_KOKORO_DIR'].endswith('voices')
+    assert not {'TTS_TAKES_YES', 'TTS_TAKES_API_KEY', 'HF_TOKEN'}.intersection(env)
+    if os.name != 'nt':
+        assert path.stat().st_mode & 0o077 == 0
+    for invalid in ('[', '[]', '{"mcpServers":false}'):
+        path.write_text(invalid, encoding='utf8')
+        with pytest.raises(SystemExit, match='unchanged'):
+            doctor.connect_claude(project.config_path)
+        assert path.read_text(encoding='utf8') == invalid
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Creating symlinks requires privileges on Windows')
+def test_mcp_setup_refuses_linked_config(collab_env):
+    from pathlib import Path
+
+    from tts_takes import doctor
+
+    project = collab_env['p1']
+    other = collab_env['tmp'] / 'shared.json'
+    other.write_text('{}')
+    (Path(project.root) / '.mcp.json').symlink_to(other)
+    with pytest.raises(SystemExit, match='symbolic link'):
+        doctor.connect_claude(project.config_path)
+    assert other.read_text() == '{}'

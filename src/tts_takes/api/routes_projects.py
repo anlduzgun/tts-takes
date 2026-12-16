@@ -26,8 +26,11 @@ def _proj(pid: str) -> Project:
     return Project(cfg)
 
 
-def _check_cloud_consent(engine_names):
-    problem = secrets.missing_cloud_consent(engine_names)
+def _check_cloud_consent(project, engine_names):
+    try:
+        problem = secrets.missing_cloud_consent(engine_names, project)
+    except SystemExit as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
     if problem:
         raise HTTPException(status_code=400, detail=problem)
 
@@ -237,7 +240,7 @@ def scratch_run(body: ScratchRunBody, request: Request):
             if not e or not _engine_ready(e):
                 raise HTTPException(status_code=400, detail=f'engine "{name}" is not ready; set it up in Model Hub first')
             chosen.append(e)
-        _check_cloud_consent([e['name'] for e in chosen])
+        _check_cloud_consent(p, [e['name'] for e in chosen])
     else:
         consented = secrets.load_preferences().get('cloud_consent') or {}
         chosen = [e for e in hub.values() if _engine_ready(e) and (e.get('provider_type') != 'cloud' or consented.get(e['name']))]
@@ -495,7 +498,7 @@ def start_generate(pid: str, body: GenerateBody, request: Request):
     if not p.lines:
         raise HTTPException(status_code=400, detail='add at least one line to your script first')
     chosen_takes = [p.takes[t] for t in (body.takes or p.takes) if t in p.takes]
-    _check_cloud_consent({t['engine'] for t in chosen_takes})
+    _check_cloud_consent(p, {t['engine'] for t in chosen_takes})
     label = f'Generate line {", ".join(body.lines)}' if body.lines else f'Generate all missing takes ({len(p.lines)} lines)'
     jobs = request.app.state.jobs
     return jobs.start(
@@ -515,7 +518,7 @@ def start_variant(pid: str, body: VariantBody, request: Request):
         rec = p.store.take(body.line, body.base)
         eng = (rec or {}).get('engine') or (p.takes.get(body.base.split('~')[0]) or {}).get('engine')
     if eng:
-        _check_cloud_consent([eng])
+        _check_cloud_consent(p, [eng])
     jobs = request.app.state.jobs
     return jobs.start(
         'variant',

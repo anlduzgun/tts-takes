@@ -51,6 +51,87 @@ def test_localhost_security_guards(client):
     assert r2.status_code == 403
 
 
+def test_only_the_studio_page_may_change_things(client, monkeypatch):
+    from tts_takes.api import app as studio
+
+    tc, tmp = client
+    here = {'Host': 'localhost:8765'}
+
+    def mkdir(name, **headers):
+        return tc.post('/api/fs/mkdir', json={'parent': str(tmp), 'name': name}, headers={**here, **headers}).status_code
+
+    assert mkdir('same', Origin='http://localhost:8765') == 200
+    assert mkdir('different-protocol', Origin='https://localhost:8765') == 403
+    assert not (tmp / 'different-protocol').exists()
+    assert mkdir('none') == 200  # not a web page (curl, scripts)
+    # another page on this computer: another port, the other loopback name, a file or a sandboxed frame
+    assert mkdir('other-port', Origin='http://localhost:3000') == 403
+    assert mkdir('other-name', Origin='http://127.0.0.1:8765') == 403
+    assert mkdir('null', Origin='null') == 403
+    assert not any((tmp / n).exists() for n in ('other-port', 'other-name', 'null'))
+    # the Vite dev server passes the Host of its own page on
+    vite = {'Host': 'localhost:5173', 'Origin': 'http://localhost:5173'}
+    assert tc.post('/api/fs/mkdir', json={'parent': str(tmp), 'name': 'vite'}, headers=vite).status_code == 200
+    ipv6 = {'Host': '[::1]:8765', 'Origin': 'http://[::1]:8765'}
+    assert tc.post('/api/fs/mkdir', json={'parent': str(tmp), 'name': 'v6'}, headers=ipv6).status_code == 200
+
+    # outside the tests "testserver" is no local name: a network's DNS could point it here (DNS rebinding)
+    monkeypatch.setattr(studio, 'LOCAL_HOSTS', studio.LOCAL_HOSTS - {'testserver'})
+    assert tc.get('/api/fs/browse', headers={'Host': 'testserver:8765'}).status_code == 403
+    assert tc.get('/api/fs/browse', headers=here).status_code == 200
+
+
+def test_https_studio_uses_request_scheme(client):
+    tc, _ = client
+    url = '/api/hub/providers/gemini-tts/consent'
+    with TestClient(tc.app, base_url='https://localhost') as https:
+        for origin in ('https://localhost', 'https://localhost:443'):
+            assert https.post(url, json={'consent': False}, headers={'Origin': origin}).is_success
+        wrong = https.post(url, json={'consent': True}, headers={'Origin': 'http://localhost'})
+        assert wrong.status_code == 403
+
+
+def test_provider_key_replace_requires_verified_keychain_write(client, monkeypatch):
+    from tts_takes import secrets
+
+    tc, tmp = client
+    provider = '/api/hub/providers/gemini-tts'
+    monkeypatch.setattr(secrets, '_use_keychain', lambda: True)
+    monkeypatch.setattr(secrets, '_keychain_get', lambda name: 'old-dummy-key')
+    monkeypatch.setattr(secrets, '_keychain_set', lambda name, value: False)
+    response = tc.post(provider + '/secret', json={'api_key': 'new-dummy-key', 'consent': True})
+    assert response.status_code == 400 and 'Keychain' in response.text
+    assert 'new-dummy-key' not in response.text and 'old-dummy-key' not in response.text
+    assert not (tmp / 'home' / 'secrets.json').exists()
+    assert not tc.get(provider + '/status').json()['consent']
+    assert secrets.get_secret('gemini-tts') == ('old-dummy-key', 'keychain')
+
+
+def test_verified_keychain_replacement_clears_old_file_entry(client, monkeypatch):
+    from tts_takes import secrets
+
+    tc, _ = client
+    provider = '/api/hub/providers/gemini-tts'
+    secrets.set_secret('gemini-tts', 'previous-dummy-key')
+    secrets.set_secret('other', 'unrelated')
+    key = 'updated-dummy-key'
+    monkeypatch.setattr(secrets, '_use_keychain', lambda: True)
+    monkeypatch.setattr(secrets, '_keychain_get', lambda name: key)
+    monkeypatch.setattr(subprocess, 'run', lambda *args, **kw: subprocess.CompletedProcess([], 0))
+    response = tc.post(provider + '/secret', json={'api_key': key, 'consent': True})
+    assert response.status_code == 200 and key not in response.text
+    assert response.json()['status']['source'] == response.json()['storage'] == 'keychain'
+    assert secrets._file_read() == {'other': 'unrelated'}
+
+
+def test_env_key_is_not_silently_overridden(client, monkeypatch):
+    tc, tmp = client
+    monkeypatch.setenv('GOOGLE_API_KEY', 'environment-test-key')
+    result = tc.post('/api/hub/providers/gemini-tts/secret', json={'api_key': 'new-test-key', 'consent': True})
+    assert result.status_code == 400 and 'GOOGLE_API_KEY' in result.text
+    assert not (tmp / 'home' / 'secrets.json').exists()
+
+
 def test_model_hub_and_provider_secrets(client):
     tc, _ = client
     r = tc.get('/api/hub/engines')
@@ -149,6 +230,20 @@ def test_linux_open_folder(client, monkeypatch, opener):
     monkeypatch.delenv('DISPLAY', raising=False)
     error = tc.post('/api/fs/reveal', json={'path': str(clip)})
     assert error.status_code == 503 and str(root) in error.json()['detail'] and len(calls) == 2
+
+
+def test_macos_open_folder_never_starts_an_app(client, monkeypatch):
+    tc, root = client
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    calls = []
+    monkeypatch.setattr(subprocess, 'run', lambda cmd, **kwargs: calls.append(cmd))
+    app = root / 'Calculator.app'
+    (app / 'Contents').mkdir(parents=True)
+    clip = root / 'a take.wav'
+    clip.touch()
+    for path in (root, clip, app):
+        assert tc.post('/api/fs/reveal', json={'path': str(path)}).json()['ok']
+    assert calls == [['open', str(root)], ['open', '-R', str(clip)], ['open', '-R', str(app)]]
 
 
 def test_project_notebook_range_audio_refs_and_export(client, monkeypatch):
@@ -301,3 +396,32 @@ def test_timed_feedback_survives_promotion_and_reaches_agents(client):
     assert feedback[0]['take'] == 'archived' and feedback[0]['regions'] == edited[:1]
     assert feedback[1]['file'] == source['file'] and feedback[1]['regions'] == edited
     assert feedback[1]['note'] == source['note']
+
+
+def test_keychain_key_never_on_the_command_line(monkeypatch):
+    from tts_takes import secrets
+
+    store, argvs = {}, []
+
+    def fake_security(cmd, input=None, **kwargs):
+        argvs.append(cmd)
+        if cmd[1:] == ['-i']:
+            words = input.split()
+            store[words[words.index('-s') + 1]] = words[words.index('-w') + 1]
+            return subprocess.CompletedProcess(cmd, 0, '', '')
+        if cmd[1] == 'find-generic-password':
+            val = store.get(cmd[cmd.index('-s') + 1])
+            return subprocess.CompletedProcess(cmd, 0 if val else 44, (val or '') + '\n', '')
+        raise AssertionError(cmd)
+
+    monkeypatch.setattr(subprocess, 'run', fake_security)
+    key = 'AIzaSyTestKey_0123-xyz'
+    assert secrets._keychain_set('gemini-tts', key)
+    assert store == {'tts-takes.gemini-tts': key}
+    assert all(key not in arg for cmd in argvs for arg in cmd)  # what `ps` shows
+    # Invalid entries cannot be sent to the interactive Keychain command.
+    assert not secrets._keychain_set('gemini-tts', 'with space')
+    assert not secrets._keychain_set('bad name', key)
+    # `security -i` exits with 0 even when it failed: only a key that reads back counts
+    monkeypatch.setattr(secrets, '_keychain_get', lambda provider: None)
+    assert not secrets._keychain_set('gemini-tts', key)

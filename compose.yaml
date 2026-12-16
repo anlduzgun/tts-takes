@@ -4,6 +4,8 @@ services:
     build: .
     container_name: ${TTS_CONTAINER:-tts-takes-studio}
     init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     ports:
       - "127.0.0.1:${TTS_PORT:-8765}:8765"
     environment:

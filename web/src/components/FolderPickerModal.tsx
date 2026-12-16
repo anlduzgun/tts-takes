@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowUp, Folder, FolderPlus, HardDrive, Sparkles } from 'lucide-react'
 import { api } from '@/lib/api'
 import type { BrowseResult } from '@/types'

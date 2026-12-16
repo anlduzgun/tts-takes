@@ -486,6 +486,14 @@ def test_audio_stream_etag_304_and_ranges(env, monkeypatch):
 
     # still confined to the project's folders, and an unknown project is still a 404
     assert tc.get(f'/api/projects/{pid}/audio/%2e%2e/%2e%2e/secret.wav').status_code in (403, 404)
+    # refs/ means the refs folder: not the project's config, nor an .env beside it
+    with open(os.path.join(p.root, '.env'), 'w') as f:
+        f.write('SECRET=1\n')
+    os.makedirs(os.path.join(p.root, 'refs'), exist_ok=True)
+    sf.write(os.path.join(p.root, 'refs', 'voice.wav'), np.zeros(240, dtype=np.float32), 24000, subtype='PCM_16')
+    assert tc.get(f'/api/projects/{pid}/audio/refs/voice.wav').status_code == 200
+    for rel in ('refs/%2e%2e/.env', 'refs/%2e%2e/tts-takes.toml'):
+        assert tc.get(f'/api/projects/{pid}/audio/{rel}').status_code == 403
     assert tc.get('/api/projects/nope/audio/audio/clip.wav').status_code == 404
 
 

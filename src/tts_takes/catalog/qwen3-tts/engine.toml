@@ -39,11 +39,18 @@ packages = ["qwen-tts"]
 module = "qwen_tts"
 
 [models]
+revision = "85e237c12c027371202489a0ec509ded67b5e4b5"
 dir_env = "TTS_TAKES_QWEN3_TTS_DIR"         # or `model_dir` under [engines.qwen3-tts]: a folder with ONE model
 default_dir = "~/.tts-takes/models/qwen3-tts"
 hf_repo = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"   # downloaded whole into <models>/qwen3-tts/<owner>--<repo>
 size = "about 1.8 GB"
-files = ["config.json"]   # there once a download is complete
+files = ["config.json"]   # presence check only
+full_snapshot = true
+
+[models.revisions]
+"Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice" = "85e237c12c027371202489a0ec509ded67b5e4b5"
+"Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice" = "0c0e3051f131929182e2c023b9537f8b1c68adfe"
+"Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign" = "5ecdb67327fd37bb2e042aab12ff7391903235d3"
 
 [settings.model]
 default = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
@@ -100,8 +107,15 @@ packages = ["mlx-audio>=0.2.0"]
 module = "mlx_audio"
 
 [platforms.apple_silicon.models]
+revision = "f35faf19b0cc2160865af64ecf0f22f83d335135"
 hf_repo = "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit"
 size = "about 1.3 GB"
+
+[platforms.apple_silicon.models.revisions]
+"mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit" = "f35faf19b0cc2160865af64ecf0f22f83d335135"
+"mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16" = "6415d95f88be018ff9e46813119dc3bc12261328"
+"mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit" = "41d3337e8b7f2843a75841595fc14e4b9a7a4b96"
+"mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit" = "5c390979e4b93af5f2932f90742ca99c7dd04687"
 
 [platforms.apple_silicon.settings.model]
 default = "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit"

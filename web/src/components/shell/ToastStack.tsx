@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import { AlertCircle, Info, RotateCcw, X } from 'lucide-react'
 import { dismiss, useToasts, type ToastItem } from '@/lib/toast'
 import { cn } from '@/components/ui'

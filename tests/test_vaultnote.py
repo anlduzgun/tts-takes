@@ -69,3 +69,24 @@ def test_a_vault_that_cannot_be_written_does_not_stop_a_change(project, capsys):
     p.store.pick('a', 'k')
     assert p.store.picks() == {'a': 'k'}
     assert 'could not write the vault note' in capsys.readouterr().err
+
+
+def test_only_a_markdown_file_is_a_vault_note(tmp_path, capsys):
+    from tts_takes import config_edit, vaultnote
+
+    rc = tmp_path / 'zshrc'
+    rc.write_text('export PATH=/usr/bin\n')
+    (tmp_path / 'script.txt').write_text('[a] One.\n')
+    (tmp_path / 'tts-takes.toml').write_text(f'vault_note = "{rc}"\n[[takes]]\nname = "k"\nengine = "kokoro"\n')
+    p = Project(str(tmp_path / 'tts-takes.toml'))
+    p.store.pick('a', 'k')  # a config edited by hand: the change goes through, that file is left alone
+    assert p.store.picks() == {'a': 'k'}
+    assert rc.read_text() == 'export PATH=/usr/bin\n'
+    assert 'not a Markdown file' in capsys.readouterr().err
+
+    # the studio and the API cannot name one either
+    with pytest.raises(SystemExit, match='Markdown'):
+        config_edit.update_project_settings(p, {'vault_note': str(rc)})
+    with pytest.raises(SystemExit, match='Markdown'):
+        config_edit.create_project_wizard(str(tmp_path / 'new'), 'New', vault_note='~/.ssh/authorized_keys')
+    assert vaultnote.check(' ~/Notes/Voice-over.MD ') == '~/Notes/Voice-over.MD' and vaultnote.check('') == ''

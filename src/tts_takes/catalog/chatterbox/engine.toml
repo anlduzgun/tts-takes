@@ -43,6 +43,13 @@ revision = "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"   # the weights as tested;
 size = "about 3 GB"
 files = ["ve.safetensors", "t3_cfg.safetensors", "s3gen.safetensors", "tokenizer.json", "conds.pt"]
 
+[models.sha256]
+"ve.safetensors" = "f0921cab452fa278bc25cd23ffd59d36f816d7dc5181dd1bef9751a7fb61f63c"
+"t3_cfg.safetensors" = "914cb1696f47527fe8852ca8f1fe1fa63cb34f76f9c715e84e067b744dd0da81"
+"s3gen.safetensors" = "2b78103c654207393955e4900aac14a12de8ef25f4b09424f1ef91941f161d4e"
+"tokenizer.json" = "d71e3a44eabb1784df9a68e9f95b251ecbf1a7af6a9f50835856b2ca9d8c14a5"
+"conds.pt" = "6552d70568833628ba019c6b03459e77fe71ca197d5c560cef9411bee9d87f4e"
+
 [settings.ref]
 kind = "ref"
 help = 'Voice to speak in: a ~10 s .wav, "kokoro:VOICE@SPEED" (made locally from a synthetic voice), or empty for the built-in voice. Real people only with consent.'

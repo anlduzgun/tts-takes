@@ -28,7 +28,7 @@ if sys.version_info >= (3, 11):
 else:  # pragma: no cover
     import tomli as tomllib
 
-from . import __version__, messages, notebooks, projects, secrets, slicing
+from . import __version__, messages, notebooks, projects, secrets, slicing, specs
 from .generate import ensure_measured, make_variant, phonemize, variant_info
 from .project import Project
 from .specs import find, known
@@ -456,8 +456,8 @@ def _object(v, what):
     return v
 
 
-def _consent(engines):
-    problem = secrets.missing_cloud_consent(engines)
+def _consent(project, engines):
+    problem = secrets.missing_cloud_consent(engines, project)
     if problem:
         raise SystemExit(problem + ' Ask the person to allow it in the studio; do not switch engines to get around it.')
 
@@ -545,13 +545,13 @@ def _summary(project, line, picks, notes, detail=False):
             'pauses': f.get('pauses'),
             'by': f.get('by', 'config'),
         }
-        defaults = find(inf['engine']).defaults
+        defaults = find(inf['engine'], project=project).defaults
         d['settings'] = (
             inf['settings']
             if detail
             else {k: x for k, x in inf['settings'].items() if x != defaults.get(k) or k in ('voice', 'ref')}
         )
-        if not find(inf['engine']).deterministic:
+        if not find(inf['engine'], project=project).deterministic:
             d['seed'] = inf['seed']
         for k in ('source_text', 'phonemes'):
             if inf.get(k) and (k != 'source_text' or inf[k] != line['text']):
@@ -674,14 +674,14 @@ def _notes_count(nb):
     return n
 
 
-def _clean_targets(targets):
+def _clean_targets(project, targets):
     if not isinstance(targets, list):
         raise SystemExit('targets must be a list of {"engine", "settings"?, "label"?, "seed"?}')
     out = []
     for t in targets:
         if not isinstance(t, dict) or not isinstance(t.get('engine'), str) or not t['engine']:
             raise SystemExit('every target needs an "engine" (see engine_guide)')
-        spec = find(t['engine'])
+        spec = find(t['engine'], project=project)
         settings = _object(t.get('settings'), "a target's settings") or {}
         unknown = set(settings) - set(spec.defaults)
         if unknown:
@@ -743,7 +743,7 @@ def _t_reply(project, a, agent):
 def _t_make_take(project, a, agent):
     line, base = _req(a, 'line'), _req(a, 'base')
     picks, notes = project.store.picks(), project.store.notes()
-    _consent([a.get('engine') or variant_info(project, line, base)['engine']])
+    _consent(project, [a.get('engine') or variant_info(project, line, base)['engine']])
     v = make_variant(
         project,
         line,
@@ -849,13 +849,15 @@ def _t_add_notebook_cell(project, a, agent):
         data['max'] = mx
     run = bool(a.get('run')) and kind == 'synth'
     if kind == 'synth':
-        data['targets'] = _clean_targets(a['targets']) if a.get('targets') is not None else notebooks._default_targets(project)
+        data['targets'] = (
+            _clean_targets(project, a['targets']) if a.get('targets') is not None else notebooks._default_targets(project)
+        )
     if run:
         if not (data.get('text') or '').strip():
             raise SystemExit('give `text` to run the cell')
         if not data['targets']:
             raise SystemExit('give `targets` (the project has no Voice Cast to start from)')
-        _consent([t['engine'] for t in data['targets']])
+        _consent(project, [t['engine'] for t in data['targets']])
     cell = notebooks.add_cell(project, nid, kind=kind, after_id=a.get('after_id') or None, data=data, by=agent)
     outputs = []
     if run:
@@ -867,7 +869,7 @@ def _t_add_notebook_cell(project, a, agent):
 def _t_fork_notebook_output(project, a, agent):
     nid, cid, oid = _req(a, 'notebook'), _req(a, 'cell'), _req(a, 'output')
     _, base = _output(project, nid, cid, oid)
-    _consent([a.get('engine') or base['engine']])
+    _consent(project, [a.get('engine') or base['engine']])
     rec = notebooks.fork_output(
         project,
         nid,
@@ -934,7 +936,7 @@ def _t_add_critique(project, a, agent):
         'suggested_engine': a.get('suggested_engine') or None,
     }
     if fields['suggested_engine']:
-        find(fields['suggested_engine'])  # an engine the studio can switch to
+        find(fields['suggested_engine'], project=project)  # an engine the studio can switch to
     if target[0] == 'notebook':
         _, nid, cid, oid = target
         c = notebooks.add_critique(project, nid, cid, oid, fields, agent)
@@ -1012,6 +1014,7 @@ def serve(config_path=None):
     out = sys.stdout
     sys.stdout = sys.stderr  # anything printed by mistake goes to stderr, never into the protocol
     client = {'agent': agent_slug(os.environ.get('TTS_TAKES_AGENT') or 'agent')}
+    specs.configured_classes_only = True  # an agent's engine name never imports a module of its choosing
 
     def send(msg):
         out.write(json.dumps(msg, ensure_ascii=False) + '\n')

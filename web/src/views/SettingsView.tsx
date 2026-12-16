@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CheckCircle2, FolderOpen, Moon, Stethoscope, Sun } from 'lucide-react'
 import { api } from '@/lib/api'
 import { audioEngine } from '@/lib/audioEngine'

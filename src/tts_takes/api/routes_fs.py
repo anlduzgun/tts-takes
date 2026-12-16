@@ -122,8 +122,8 @@ def _project_audio_roots(pid: str) -> tuple[str, str]:
 @router.get('/api/projects/{pid}/audio/{rel_path:path}')
 def stream_project_audio(pid: str, rel_path: str, request: Request):
     root, out = _project_audio_roots(pid)
-    if rel_path.startswith('refs/'):
-        full = _safe_under(root, rel_path)
+    if rel_path.startswith('refs/'):  # inside refs/ only: never "refs/../.env" or another file of the project
+        full = _safe_under(os.path.join(root, 'refs'), rel_path[len('refs/') :])
     elif rel_path.startswith('out-refs/'):
         full = _safe_under(out, 'refs/' + rel_path[len('out-refs/') :])
     else:
@@ -245,7 +245,10 @@ def fs_reveal(body: RevealBody):
         raise HTTPException(status_code=404, detail='path does not exist')
     folder = target if os.path.isdir(target) else os.path.dirname(target)
     if sys.platform == 'darwin':
-        cmd = ['open', target] if folder == target else ['open', '-R', target]
+        # `open` shows a folder, but starts a bundle (Foo.app, an installer .pkg folder, ...): a folder whose name
+        # has an extension, like a file, is shown selected in its own folder instead, and so never run.
+        bundle_like = os.path.splitext(target.rstrip(os.sep))[1] != ''
+        cmd = ['open', target] if folder == target and not bundle_like else ['open', '-R', target]
     elif sys.platform.startswith('linux') and (os.getenv('DISPLAY') or os.getenv('WAYLAND_DISPLAY')):
         # Never launch an audio player or execute the selected file. Open its directory.
         if opener := shutil.which('xdg-open'):

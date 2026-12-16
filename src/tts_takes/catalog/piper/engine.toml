@@ -40,27 +40,30 @@ dir_env = "TTS_TAKES_PIPER_DIR"             # or `model_dir` under [engines.pipe
 default_dir = "~/.tts-takes/models/piper"   # the central model store (TTS_TAKES_MODELS_DIR or Settings → Model Storage)
 
 # The starter voices: one .onnx model and its .onnx.json config each, from rhasspy/piper-voices on Hugging Face.
-# Not pinned to a revision (no sha256): the voice files are stable releases. More voices: drop their .onnx and
-# .onnx.json files into the same folder.
+# Pin both the ONNX file and its configuration. Additional local voice pairs are still discovered automatically.
 [[models.files]]
 file = "tr_TR-dfki-medium.onnx"
 size = "63 MB"
-url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/tr/tr_TR/dfki/medium/tr_TR-dfki-medium.onnx"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/tr/tr_TR/dfki/medium/tr_TR-dfki-medium.onnx"
+sha256 = "2a1eeca0c95bbd0b941544c78f2e70403c12498f6f19a6b61c3f95aa2fed8e25"
 
 [[models.files]]
 file = "tr_TR-dfki-medium.onnx.json"
 size = "5 KB"
-url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/tr/tr_TR/dfki/medium/tr_TR-dfki-medium.onnx.json"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/tr/tr_TR/dfki/medium/tr_TR-dfki-medium.onnx.json"
+sha256 = "78a1d043af1f005527a76cccdde27bd628264db66069f179631288cfc7c92094"
 
 [[models.files]]
 file = "en_US-lessac-medium.onnx"
 size = "63 MB"
-url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_US/lessac/medium/en_US-lessac-medium.onnx"
+sha256 = "5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f"
 
 [[models.files]]
 file = "en_US-lessac-medium.onnx.json"
 size = "5 KB"
-url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json"
+sha256 = "efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0"
 
 [settings.voice]
 default = "tr_TR-dfki-medium"

@@ -11,7 +11,6 @@ import type {
   Notebook,
   NotebookCell,
   NotebookOutput,
-  NotebookSummary,
   Preferences,
   Preset,
   ProjectState,
@@ -133,11 +132,6 @@ export const api = {
     req<Job>(`/api/projects/${pid}/generate`, { method: 'POST', body: JSON.stringify(body) }),
   variant: (pid: string, body: Record<string, unknown>) =>
     req<Job>(`/api/projects/${pid}/variant`, { method: 'POST', body: JSON.stringify(body) }),
-  phonemize: (pid: string, engine: string, settings: Record<string, unknown>, text: string) =>
-    req<{ phonemes: string }>(`/api/projects/${pid}/phonemize`, {
-      method: 'POST',
-      body: JSON.stringify({ engine, settings, text }),
-    }),
   exportProject: (pid: string, body: { dest?: string; apply_gain?: boolean; save_dest?: boolean }) =>
     req<{ dest: string; short_dest: string; count: number; missing: string[]; old_text: string }>(
       `/api/projects/${pid}/export`,
@@ -157,7 +151,6 @@ export const api = {
     req<{ ok: boolean }>(`/api/projects/${pid}/refs/${encodeURIComponent(filename)}`, { method: 'DELETE' }),
 
   // Notebooks
-  listNotebooks: (pid: string) => req<{ notebooks: NotebookSummary[] }>(`/api/projects/${pid}/notebooks`),
   createNotebook: (pid: string, title: string) =>
     req<{ notebook: Notebook }>(`/api/projects/${pid}/notebooks`, { method: 'POST', body: JSON.stringify({ title }) }),
   getNotebook: (pid: string, nid: string) => req<{ notebook: Notebook }>(`/api/projects/${pid}/notebooks/${nid}`),
@@ -236,10 +229,6 @@ export const api = {
       { method: 'DELETE' },
     ),
   hubStorage: () => req<HubStorage>('/api/hub/storage'),
-  installEngine: (name: string) =>
-    req<Job>(`/api/hub/engines/${encodeURIComponent(name)}/install`, { method: 'POST', body: JSON.stringify({ confirm: true }) }),
-  downloadModels: (name: string) =>
-    req<Job>(`/api/hub/engines/${encodeURIComponent(name)}/download`, { method: 'POST', body: JSON.stringify({ confirm: true }) }),
   updateEngine: (name: string) => req<Job>(`/api/hub/engines/${encodeURIComponent(name)}/update`, { method: 'POST' }),
   stopEngine: (name: string) => req<{ ok: boolean; stopped: number }>(`/api/hub/engines/${encodeURIComponent(name)}/stop`, { method: 'POST' }),
   /** Remove the engine's environment; with includeWeights its downloaded weights too (and optionally shared HF cache). */

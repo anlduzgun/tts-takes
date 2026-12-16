@@ -152,6 +152,8 @@ def hf_files_cached(repo, files, revision=None):
         return False
     repo_dir = os.path.join(hf_hub_dir(), 'models--' + repo.replace('/', '--'))
     snaps = os.path.join(repo_dir, 'snapshots')
+    if revision and re.fullmatch(r'[0-9a-f]{40}', revision):
+        return all(os.path.isfile(os.path.join(snaps, revision, f)) for f in files)
     if revision:
         candidates = [revision]
         try:  # a branch or tag name: refs/<name> holds the commit its snapshot folder is named after
@@ -599,7 +601,13 @@ def _run_cancellable(cmd, log, cancel_event=None, step_progress=None, on_line=No
     shown = ' '.join(shown or cmd)
     log('$ ' + shown, progress=step_progress)
     proc = subprocess.Popen(
-        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=env
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+        env=engine_client.local_env() if env is None else env,
     )
     lines = queue.Queue()
 
@@ -726,7 +734,7 @@ def hf_allow_patterns(spec):
     m = spec.models
     if m.get('allow_patterns'):
         return list(m['allow_patterns'])
-    if m.get('revision') and m.get('files'):
+    if m.get('revision') and m.get('files') and not m.get('full_snapshot'):
         return list(m['files'])
     return None
 
@@ -824,7 +832,11 @@ def _download_hf(spec, log, cancel_event=None, lo=0.0, hi=100.0, options=None):
             log(f'Downloading {repo}: {n / 1e6:.0f} MB')
 
     args = {'repo': repo, 'revision': spec.models.get('revision') or None, 'dest': dest, 'allow': hf_allow_patterns(spec)}
-    env = {**os.environ, 'HF_HUB_DISABLE_PROGRESS_BARS': '1', 'PYTHONUNBUFFERED': '1'}  # our own progress, not tqdm's
+    env = {
+        **engine_client.local_env(),
+        'HF_HUB_DISABLE_PROGRESS_BARS': '1',
+        'PYTHONUNBUFFERED': '1',
+    }  # our own progress, not tqdm's
     try:
         _run_cancellable(
             [py, '-c', HF_DOWNLOAD_SCRIPT, json.dumps(args)],
@@ -847,6 +859,10 @@ def _download_hf(spec, log, cancel_event=None, lo=0.0, hi=100.0, options=None):
     missing = [f for f in spec.models.get('files') or [] if not os.path.exists(os.path.join(dest, f))]
     if missing:
         raise SystemExit(f'{repo}: downloaded, but {", ".join(missing)} is not in {dest}')
+    if spec.models.get('sha256'):
+        from tts_takes_engine.integrity import verify_snapshot
+
+        verify_snapshot(dest, spec.models)
     log(f'{repo} downloaded ({dir_bytes(dest, fresh=True) / 1e6:.0f} MB).', progress=hi)
     return repo, dest
 

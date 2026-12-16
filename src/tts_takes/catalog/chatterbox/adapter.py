@@ -41,10 +41,12 @@ class ChatterboxEngine(Engine):
         central = os.path.join(models_root(), self.name, m['hf_repo'].replace('/', '--'))
         if local:
             self.model = ChatterboxTTS.from_local(os.path.expanduser(local), dev)
-        elif all(os.path.exists(os.path.join(central, f)) for f in weights):
-            self.model = ChatterboxTTS.from_local(central, dev)
         else:
-            self.model = ChatterboxTTS.from_local(self._hf_weights(m, central), dev)
+            from tts_takes_engine.integrity import verify_snapshot
+
+            folder = central if all(os.path.isfile(os.path.join(central, f)) for f in weights) else self._hf_weights(m, central)
+            verify_snapshot(folder, m)
+            self.model = ChatterboxTTS.from_local(folder, dev)
         # Chatterbox loads PerthNet itself; share that one instead of keeping a second copy in memory
         self.watermarker = getattr(self.model, 'watermarker', None)
         # generate() replaces conds when it receives a reference. Keep the original voice for later takes.

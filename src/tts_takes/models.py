@@ -8,7 +8,9 @@ api/engine_ops.py). `download_file` is the one download loop both the terminal a
 import hashlib
 import os
 import sys
+import tempfile
 import urllib.request
+from contextlib import suppress
 
 CHUNK = 1 << 20  # bytes read at a time; a cancelled download stops within one chunk
 
@@ -23,16 +25,22 @@ def _url(spec, f):
 
 
 def download_file(url, dst, sha256=None, on_progress=None, cancel_event=None):
-    """Download `url` to `dst` by way of `dst + '.part'`, which replaces `dst` only once complete and checked.
+    """Download to a private temporary file next to `dst`. Replace it only once complete and checked.
 
     `on_progress(done, total)` is called as bytes arrive (total 0 when the server does not say); `cancel_event` (a
     threading.Event) is looked at before every chunk: once set, the partial file is deleted and DownloadCancelled
     raised. A file that does not match `sha256` is deleted (SystemExit). Returns the number of bytes downloaded."""
-    tmp = dst + '.part'
+    tmp = None
     h = hashlib.sha256()
     done = 0
     try:
-        with urllib.request.urlopen(url) as r, open(tmp, 'wb') as out:
+        with (
+            urllib.request.urlopen(url, timeout=60) as r,
+            tempfile.NamedTemporaryFile(
+                dir=os.path.dirname(dst), prefix=os.path.basename(dst) + '.', suffix='.part', delete=False
+            ) as out,
+        ):
+            tmp = out.name
             total = int(r.headers.get('Content-Length') or 0)
             if on_progress:
                 on_progress(0, total)
@@ -47,15 +55,17 @@ def download_file(url, dst, sha256=None, on_progress=None, cancel_event=None):
                 done += len(chunk)
                 if on_progress:
                     on_progress(done, total)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-        raise
-    if sha256 and h.hexdigest() != sha256:
-        os.remove(tmp)
-        raise SystemExit(f'{os.path.basename(dst)}: checksum does not match the known file; deleted it.')
-    os.replace(tmp, dst)
-    return done
+        if not done or (total and done != total):
+            raise SystemExit(f'{os.path.basename(dst)}: incomplete download ({done} bytes).')
+        if sha256 and h.hexdigest() != sha256:
+            raise SystemExit(f'{os.path.basename(dst)}: checksum does not match the known file; deleted it.')
+        os.replace(tmp, dst)
+        tmp = None
+        return done
+    finally:
+        if tmp is not None:
+            with suppress(FileNotFoundError):
+                os.remove(tmp)
 
 
 def missing(spec, options=None):

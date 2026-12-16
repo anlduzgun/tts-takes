@@ -222,8 +222,7 @@ def hub_audition(body: AuditionBody, request: Request):
     )
 
 
-@router.get('/api/hub/providers/{name}/status')
-def provider_status(name: str):
+def _provider_env_vars(name):
     env_vars = ()
     try:
         spec = specs.find(name)
@@ -233,13 +232,18 @@ def provider_status(name: str):
             if item.get('name') == name:
                 env_vars = tuple((item.get('auth') or {}).get('env_vars') or [])
                 break
-    return secrets.provider_status(name, env_vars)
+    return env_vars
+
+
+@router.get('/api/hub/providers/{name}/status')
+def provider_status(name: str):
+    return secrets.provider_status(name, _provider_env_vars(name))
 
 
 @router.post('/api/hub/providers/{name}/secret')
 def save_provider_secret(name: str, body: SecretBody, request: Request):
     try:
-        backend = secrets.set_secret(name, body.api_key)
+        backend = secrets.set_secret(name, body.api_key, _provider_env_vars(name))
     except SystemExit as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
     if body.consent:

@@ -59,7 +59,7 @@ Requires [uv](https://docs.astral.sh/uv/) (manages Python 3.10–3.13 automatica
 ```bash
 git clone https://github.com/anlduzgun/tts-takes && cd tts-takes
 uv tool install --python 3.11 --editable .
-(cd web && npm install && npm run build)
+(cd web && npm ci --ignore-scripts && npm run build)
 ```
 
 Launch the local Audio Lab Studio:
@@ -68,7 +68,7 @@ Launch the local Audio Lab Studio:
 tts-takes listen
 ```
 
-Studio opens at **`http://localhost:8765/`** (use `tts-takes listen --legacy` for the older single-file HTML view):
+Studio opens at **`http://localhost:8765/`**. Existing project bookmarks open in Studio.
 
 1. Open **Model Hub** and click **Download & Install** on any local engine (or add a cloud API key with explicit consent).
 2. Try a quick line across ready engines right from **Quick Lab** on the home screen, or create a project with Audio Notebooks and a Production Script.
@@ -85,7 +85,7 @@ tts-takes export                  # writes takes/export/<id>.wav + manifest.json
 
 ### Run with Docker (Linux container)
 
-Pre-builds the Studio UI inside a rootless container (no local Node.js or Python needed):
+This optional setup builds the Studio UI in Docker. Studio runs as a non-root user with Linux capabilities dropped and the port bound to the local machine. It requires no local Node.js or Python installation.
 
 ```bash
 git clone https://github.com/anlduzgun/tts-takes && cd tts-takes
@@ -163,7 +163,9 @@ takes/export/
 takes/.slices/
 ```
 
-**Obsidian / Markdown vault integration:** Set `vault_note = "~/Documents/Notes/Projects/MyFilm/Voice-over.md"` in `tts-takes.toml` to keep an auto-updated project summary note in your vault (paths, picks, notes, and recent changes only—never audio files).
+**Obsidian / Markdown vault integration:** Set `vault_note = "~/Documents/Notes/Projects/MyFilm/Voice-over.md"` in `tts-takes.toml` to keep an auto-updated project summary note in your vault (paths, picks, notes, and recent changes only—never audio files). The note must be a Markdown file (`.md`); tts-takes writes no other kind of file there.
+
+**Open only projects you trust.** A project's `tts-takes.toml` can run programs on your computer: `python = "..."` under `[engines.<name>]` names the program that runs an engine, and an engine given as `"package.module:Class"` is imported. Treat a project folder from someone else like a script from them: read its `tts-takes.toml` before you open it.
 
 ### Script syntax & export manifest
 
@@ -217,6 +219,9 @@ Nothing is written system-wide or inside the cloned repository. Run `tts-takes d
 | Project registry & presets | `~/.tts-takes/projects.toml`, `presets.json` | `TTS_TAKES_HOME` |
 | Cloud API keys | macOS Keychain · Linux `~/.tts-takes/secrets.json` (`0600`) | Env vars (`GEMINI_API_KEY`, `GOOGLE_API_KEY`) take priority |
 
+If an environment variable supplies the key, update or unset it and restart Studio. When Studio uses Keychain,
+it verifies each saved key. If verification fails, Studio reports the error and does not copy the new key to a file.
+
 Earlier downloads (`~/.cache/tts-takes/kokoro` and Hugging Face cache) are automatically detected and reused without re-downloading. **Settings → Model Storage** and **Model Hub** report real disk usage (weights + isolated environments) and let you uninstall cleanly (shared Hugging Face caches require explicit opt-in before deletion).
 
 To remove `tts-takes` completely (your projects are never touched):
@@ -255,6 +260,15 @@ Every engine is a self-contained two-file folder (`engine.toml` + `adapter.py`),
 ---
 
 ## Voices, Consent, Watermark & Licenses
+
+### Model and engine safety
+
+- Install engines and open projects from sources you trust. Engine adapters run code with your user permissions. Their separate Python environments isolate package versions. They still have access to local files.
+- Studio checks SHA-256 for new Kokoro and Piper starter downloads. Qwen3-TTS catalog downloads use fixed revisions. Chatterbox checks all five managed files, including cached weights, before loading. Run `tts-takes doctor` to check a Chatterbox installation. If a checksum fails, preserve your files and restore the affected model from its trusted source.
+- An explicit Chatterbox `model_dir` or `TTS_TAKES_CHATTERBOX_DIR` selects your own trusted files outside catalog verification. Older recognized stock adapters use the current checks in memory. Locally modified adapters keep their own behavior.
+- Chatterbox 0.1.7 still depends on older packages with known security advisories. Use trusted audio and models. Keep the engine environment separate and avoid exposing it as a network service.
+
+### Voice use
 
 - **Voice consent:** Only clone a voice you have explicit permission to use. This repository ships **no voice recordings** of any person. The `kokoro:VOICE@SPEED` reference option generates synthetic reference clips locally without copying any real person's voice.
 - **Chatterbox watermark:** Chatterbox embeds Resemble AI's inaudible Perth watermark on every take. `tts-takes` preserves it (including after `deepen`) and offers no option to disable it. Use `tts-takes watermark FILE…` (in the Chatterbox environment) to inspect files.

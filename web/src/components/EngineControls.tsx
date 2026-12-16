@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { voiceChoices } from '@/lib/voiceChoices'
 import type { HubEngine, RefClip } from '@/types'
 import { Input, Select, Textarea } from './ui'
