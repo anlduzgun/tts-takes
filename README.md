@@ -6,8 +6,13 @@ Compare local open-source and opt-in cloud TTS models side by side in Jupyter-st
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![Python 3.10–3.13](https://img.shields.io/badge/Python-3.10%E2%80%933.13-3776AB.svg)](pyproject.toml)
-[![Platforms: macOS & Linux](https://img.shields.io/badge/Platforms-macOS%20%26%20Linux-059669.svg)](#status)
+[![Platforms: macOS & Linux](https://img.shields.io/badge/Platforms-macOS%20%26%20Linux-059669.svg)](#status--contributing)
+[![Windows: In Development](https://img.shields.io/badge/Windows-In%20Development-d97706.svg)](#status--contributing)
 [![Interactive Demo](https://img.shields.io/badge/Site-Interactive%20Tour-6366f1.svg)](https://anlduzgun.github.io/tts-takes/)
+
+> [!IMPORTANT]
+> **Windows support is still in development.**  
+> **macOS** and **Linux** are the tested, supported platforms (including network-isolated engine sandboxes). Native Windows does not have engine network sandboxing yet and is not fully tested — on Windows, use **[Run with Docker](#run-with-docker-linux-container)** or WSL2 for now.
 
 <p align="center">
   <a href="https://anlduzgun.github.io/tts-takes/">
@@ -84,6 +89,8 @@ tts-takes export                  # writes takes/export/<id>.wav + manifest.json
 ```
 
 ### Run with Docker (Linux container)
+
+> Recommended on **Windows** while native Windows support is in development.
 
 This optional setup builds the Studio UI in Docker. Studio runs as a non-root user with Linux capabilities dropped and the port bound to the local machine. It requires no local Node.js or Python installation.
 

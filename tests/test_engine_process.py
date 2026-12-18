@@ -491,6 +491,7 @@ def test_engine_commands_in_the_box(monkeypatch):
     spec = find('kokoro')
     monkeypatch.setattr(offline.sys, 'platform', 'darwin')
     monkeypatch.setattr(offline.os.path, 'exists', lambda p: p == '/usr/bin/sandbox-exec')
+    monkeypatch.setattr(offline.os.path, 'realpath', lambda p: p)
     boxed = offline.command(cmd, spec, run_dir='/private/tmp/run')
     assert boxed[:3] == ['/usr/bin/sandbox-exec', '-p', offline.MACOS_PROFILE] and boxed[-len(cmd) :] == cmd
     assert '(deny network*)' in boxed[2] and boxed[4] == 'RUN=/private/tmp/run'
