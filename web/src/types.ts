@@ -44,6 +44,8 @@ export interface HubEngine {
   about: string
   languages: string[]
   license: string
+  /** Whether a local engine's process runs without internet here, and how (null for cloud and built-in engines). */
+  internet?: { blocked: boolean; how: string } | null
   specs: {
     params?: string
     disk_size?: string

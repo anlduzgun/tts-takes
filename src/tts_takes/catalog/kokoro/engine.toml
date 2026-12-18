@@ -33,10 +33,11 @@ reference_from = true   # other engines can be given a reference clip made from 
 kind = "python"
 python = "3.11"
 packages = ["kokoro-onnx==0.6.1"]   # the version tested; to try a newer one, change your copy and run `engine update`
+lock = "requirements.lock"   # exact versions with SHA-256 of every file, for every platform: python scripts/update_locks.py
 module = "kokoro_onnx"   # importable once the packages are installed (how `doctor` checks)
 
 [models]
-dir_env = "TTS_TAKES_KOKORO_DIR"           # or `model_dir` under [engines.kokoro] in a project's config
+dir_env = "TTS_TAKES_KOKORO_DIR"           # set on your computer: a folder with the model files (a project file cannot)
 default_dir = "~/.cache/tts-takes/kokoro"
 base_url = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 
@@ -88,3 +89,6 @@ help = "Seconds of silence after a comma, colon or dash."
 
 [ui]
 order = ["voice", "speed", "sentence_pause", "clause_pause", "lang"]   # order of the controls on the page
+
+[platforms.intel_mac.runtime]
+lock = "requirements-intel-mac.lock"   # Intel Macs: onnxruntime stopped building wheels for them, so older versions

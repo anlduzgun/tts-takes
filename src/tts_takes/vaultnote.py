@@ -12,11 +12,23 @@ the rest of the front matter is written once, when the note is made, and then le
 
 import os
 import re
+import sys
 import time
 
 from .linenotes import LineNote, _yaml
 
 HISTORY = 15
+
+#: what a vault note may be: a Markdown file, never another file a config (or a page) names, such as ~/.zshrc
+SUFFIXES = ('.md', '.markdown')
+
+
+def check(value):
+    """`value` for the `vault_note` setting, stripped; SystemExit if it names anything but a Markdown file."""
+    v = (value or '').strip()
+    if v and not v.lower().endswith(SUFFIXES):
+        raise SystemExit(f'vault_note must be a Markdown file (.md): {v}')
+    return v
 
 
 def path(project):
@@ -28,6 +40,9 @@ def write(project):
     """Write the project's vault note if it has one and something in it changed; returns its path or None."""
     dest = path(project)
     if not dest:
+        return None
+    if not dest.lower().endswith(SUFFIXES):  # a config edited by hand: tell, and leave that file alone
+        print(f'tts-takes: vault_note is not a Markdown file (.md), so it is not written: {dest}', file=sys.stderr)
         return None
     try:
         with open(dest, encoding='utf-8') as f:

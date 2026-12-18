@@ -1,16 +1,17 @@
-"""The home page's project list (projects.py) and the studio serving every project (server.py)."""
+"""The home page's project list (projects.py) and Studio project navigation."""
 
 import json
 import os
+import stat
 import sys
-import threading
-import urllib.error
-import urllib.request
+import webbrowser
 
 import pytest
+from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
-from tts_takes import projects  # noqa: E402
+from tts_takes import cli, projects  # noqa: E402
+from tts_takes.api import app as studio  # noqa: E402
 
 CONFIG = '[[takes]]\nname = "k"\nengine = "kokoro"\n'
 
@@ -79,58 +80,83 @@ def test_create(home):
     assert os.path.exists(home / 'new' / 'script.txt')
 
 
-@pytest.fixture
-def studio(home):
-    from http.server import ThreadingHTTPServer
-
-    from tts_takes.server import App, handler
-
+def test_studio_serves_every_project(home):
     a = make(home / 'a', 'A')
     projects.add(a)
-    srv = ThreadingHTTPServer(('127.0.0.1', 0), handler(App()))
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    yield f'http://127.0.0.1:{srv.server_address[1]}', a
-    srv.shutdown()
-
-
-def get(url, **headers):
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers)) as r:
-        return r.status, r.read()
-
-
-def post(url, body, ctype='application/json'):
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={'Content-Type': ctype}, method='POST')
-    try:
-        with urllib.request.urlopen(req) as r:
-            return r.status, json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read())
-
-
-def test_studio_serves_every_project(studio, home):
-    base, a = studio
-    status, body = get(base + '/api/projects')
-    data = json.loads(body)
-    assert data['tts_takes'] and [p['title'] for p in data['projects']] == ['A']
     pid = projects.pid(a)
-    assert b'<title>tts-takes</title>' in get(f'{base}/p/{pid}/')[1]
-    state = json.loads(get(f'{base}/p/{pid}/api/state')[1])
-    assert [l['id'] for l in state['lines']] == ['a', 'b']
-    assert post(f'{base}/p/{pid}/api/pick', {'line': 'a', 'variant': 'k'})[0] == 200
-    with pytest.raises(urllib.error.HTTPError):
-        get(f'{base}/p/0000000000/api/state')
-    b = make(home / 'b', 'B')
-    assert post(base + '/api/projects/add', {'path': str(home / 'b')})[0] == 200
-    assert json.loads(get(f'{base}/p/{projects.pid(b)}/api/state')[1])['title'] == 'B'
-    assert post(base + '/api/projects/remove', {'id': pid})[0] == 200
-    assert projects.load() == [b]
+    with TestClient(studio.create_app(watch_external=False)) as client:
+        data = client.get('/api/projects').json()
+        assert data['tts_takes'] and [p['title'] for p in data['projects']] == ['A']
+        address = f'/api/projects/{pid}'
+        assert [line['id'] for line in client.get(address).json()['lines']] == ['a', 'b']
+        assert client.post(address + '/pick', json={'line': 'a', 'variant': 'k'}).is_success
+        assert client.get(address).json()['picks'] == {'a': 'k'}
+        assert client.get('/api/projects/0000000000').status_code == 404
+
+        b = make(home / 'b', 'B')
+        assert client.post('/api/projects/open', json={'path': str(home / 'b')}).json()['id'] == projects.pid(b)
+        assert client.get(f'/api/projects/{projects.pid(b)}').json()['title'] == 'B'
+        assert client.delete(address).is_success
+        assert projects.load() == [b] and os.path.exists(a)
 
 
-def test_studio_refuses_other_sites(studio):
-    base, a = studio
-    pid = projects.pid(a)
-    status, body = post(f'{base}/p/{pid}/api/pick', {'line': 'a', 'variant': 'k'}, ctype='text/plain')
-    assert status == 403  # a form on another site can send text/plain without asking first
-    with pytest.raises(urllib.error.HTTPError) as e:
-        get(base + '/api/projects', Host='evil.example')  # another name pointing at this computer
-    assert e.value.code == 403
+def test_studio_refuses_other_sites(home):
+    pid = projects.pid(projects.add(make(home / 'a', 'A')))
+    with TestClient(studio.create_app(watch_external=False)) as client:
+        address = f'/api/projects/{pid}'
+        payload = {'line': 'a', 'variant': 'k'}
+        assert client.post(address + '/pick', json=payload, headers={'Origin': 'https://evil.example'}).status_code == 403
+        assert client.post(address + '/pick', content=json.dumps(payload), headers={'Content-Type': 'text/plain'}).is_client_error
+        assert client.get(address).json()['picks'] == {}
+        assert client.get('/api/projects', headers={'Host': 'evil.example'}).status_code == 403
+
+
+def test_old_bookmarks_open_the_same_project_in_studio(home):
+    pid = projects.pid(projects.add(make(home / 'a', 'A')))
+    with TestClient(studio.create_app(watch_external=False)) as client:
+        for old_path in (f'/p/{pid}', f'/p/{pid}/'):
+            redirect = client.get(old_path, follow_redirects=False)
+            assert redirect.status_code == 308 and redirect.headers['location'] == f'/projects/{pid}'
+            assert client.get(redirect.headers['location']).is_success
+        assert client.get('/p/invalid/').status_code == 404
+
+
+@pytest.mark.parametrize('flags', [[], ['--legacy']])
+def test_listen_starts_only_studio_and_reuses_it(home, monkeypatch, flags):
+    from tts_takes.api import access
+
+    monkeypatch.setenv('TTS_TAKES_RUN', str(home / 'run'))
+    config = make(home / 'a', 'A')
+    starts, opened = [], []
+
+    def serve(path, port):
+        starts.append((path, port))
+        access.save_token(port, 'the-token')  # as serve_studio does, for the next `listen` to find
+
+    monkeypatch.setattr(studio, 'serve_studio', serve)
+    monkeypatch.setattr(webbrowser, 'open', opened.append)
+    monkeypatch.setattr(cli, '_studio_running', lambda port: bool(starts))
+    args = ['listen', config, '--port', '8943', *flags]
+    cli.main([*args, '--no-browser'])
+    assert starts == [(config, 8943)] and not opened
+    cli.main(args)  # already running: opened again, signed in, on the project
+    pid = projects.pid(config)
+    assert len(starts) == 1 and opened == [f'http://localhost:8943/api/session?token=the-token&next=%2Fprojects%2F{pid}']
+    assert stat.S_IMODE(os.stat(access.token_file(8943)).st_mode) == 0o600
+    os.remove(access.token_file(8943))  # a studio this account did not start: no link to open, and no second one
+    with pytest.raises(SystemExit, match='not one this account started'):
+        cli.main(args)
+    assert len(starts) == 1
+
+
+def test_studio_probe_recognizes_only_studio(monkeypatch):
+    import io
+    import urllib.request
+
+    def probe(url, timeout):
+        assert url == 'http://127.0.0.1:8943/healthz' and timeout > 0
+        return io.BytesIO(next(replies))
+
+    replies = iter([b'not JSON', b'[]', b'{"tts_takes":false}', b'{"tts_takes":true}'])
+    monkeypatch.setattr(urllib.request, 'urlopen', probe)
+    assert [cli._studio_running(8943) for _ in range(4)] == [False, False, False, True]

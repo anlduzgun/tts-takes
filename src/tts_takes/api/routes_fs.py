@@ -1,5 +1,6 @@
 """Local audio streaming, reference voice uploads, folder browsing and desktop file manager integration."""
 
+import contextlib
 import mimetypes
 import os
 import re
@@ -122,8 +123,8 @@ def _project_audio_roots(pid: str) -> tuple[str, str]:
 @router.get('/api/projects/{pid}/audio/{rel_path:path}')
 def stream_project_audio(pid: str, rel_path: str, request: Request):
     root, out = _project_audio_roots(pid)
-    if rel_path.startswith('refs/'):
-        full = _safe_under(root, rel_path)
+    if rel_path.startswith('refs/'):  # inside refs/ only: never "refs/../.env" or another file of the project
+        full = _safe_under(os.path.join(root, 'refs'), rel_path[len('refs/') :])
     elif rel_path.startswith('out-refs/'):
         full = _safe_under(out, 'refs/' + rel_path[len('out-refs/') :])
     else:
@@ -137,6 +138,9 @@ def stream_audition(filename: str, request: Request):
         raise HTTPException(status_code=400, detail='invalid filename')
     full = _safe_under(auditions_dir(), filename)
     return _stream_file_range(full, request)
+
+
+MAX_REF_BYTES = 50 * 1024 * 1024  # a reference clip; app.py refuses a larger request before reading it
 
 
 @router.post('/api/projects/{pid}/refs/upload')
@@ -157,11 +161,19 @@ async def upload_ref(pid: str, file: Annotated[UploadFile, File()]):
         name = f'{clean_stem}-{k}{ext}'
         dst = os.path.join(refs_dir, name)
         k += 1
-    data = await file.read()
-    if len(data) > 50 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail='reference clip exceeds 50 MB limit')
-    with open(dst, 'wb') as f:
-        f.write(data)
+    size = 0
+    with open(dst, 'xb') as f:  # never over a clip that appeared meanwhile
+        try:
+            while chunk := await file.read(1024 * 1024):  # to disk as it comes, never whole in memory
+                size += len(chunk)
+                if size > MAX_REF_BYTES:
+                    raise HTTPException(status_code=413, detail='reference clip exceeds 50 MB limit')
+                f.write(chunk)
+        except BaseException:
+            f.close()
+            with contextlib.suppress(OSError):
+                os.remove(dst)
+            raise
     rel = f'refs/{name}'
     return {'ok': True, 'name': name, 'rel': rel, 'url': f'/api/projects/{pid}/audio/{rel}'}
 
@@ -245,7 +257,10 @@ def fs_reveal(body: RevealBody):
         raise HTTPException(status_code=404, detail='path does not exist')
     folder = target if os.path.isdir(target) else os.path.dirname(target)
     if sys.platform == 'darwin':
-        cmd = ['open', target] if folder == target else ['open', '-R', target]
+        # `open` shows a folder, but starts a bundle (Foo.app, an installer .pkg folder, ...): a folder whose name
+        # has an extension, like a file, is shown selected in its own folder instead, and so never run.
+        bundle_like = os.path.splitext(target.rstrip(os.sep))[1] != ''
+        cmd = ['open', target] if folder == target and not bundle_like else ['open', '-R', target]
     elif sys.platform.startswith('linux') and (os.getenv('DISPLAY') or os.getenv('WAYLAND_DISPLAY')):
         # Never launch an audio player or execute the selected file. Open its directory.
         if opener := shutil.which('xdg-open'):

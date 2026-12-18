@@ -12,11 +12,14 @@ An engine is a folder: engine.toml and the adapter it names ("adapter:KokoroEngi
 the engine process puts first on its import path). See catalog/kokoro/engine.toml for the fields.
 """
 
+import hashlib
 import json
 import os
 import platform
+import re
 import sys
 from importlib import resources
+from pathlib import Path
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -68,8 +71,7 @@ def platform_keys():
         keys.append('linux')
     elif sys.platform == 'darwin':
         keys.append('darwin')
-        if is_apple_silicon():
-            keys.append('apple_silicon')
+        keys.append('apple_silicon' if is_apple_silicon() else 'intel_mac')
     elif sys.platform == 'win32':
         keys.append('windows')
     return tuple(keys)
@@ -231,9 +233,51 @@ class EngineSpec:
 
 _cache = {}
 
+# Studio and MCP also restrict lookups without a project. The CLI can inspect a class directly.
+configured_classes_only = False
 
-def find(name):
+# Only substitute shipped, unmodified copies that predate verification. Locally edited adapters stay in charge.
+_OLD_ADAPTERS = {
+    'chatterbox': {
+        '469bdbe596f07754cfbdaadbb708c34406486f8c8c6906c4b43b17216b9a2984',
+        '55e59247d329d11cfface2c5e00603267cf7493445b98485f70b60c366ccb37e',
+    },
+    'qwen3-tts': {'38d4ed2e3bd8d3dae809a7d9981e37d551a7d685d32274a731eedb5fb2d54f34'},
+}
+
+
+def _refresh_model_pins(spec, catalog):
+    """Carry catalog integrity fixes into older recipes in memory, preserving local sources and package choices."""
+    old, new = spec.models, catalog.models
+    if spec.name == 'piper':
+        for entry in spec.model_files():
+            for pinned in catalog.model_files():
+                legacy_url = re.sub(r'/resolve/[0-9a-f]{40}/', '/resolve/main/', pinned['url'])
+                if entry['file'] == pinned['file'] and entry.get('url') == legacy_url and not entry.get('sha256'):
+                    entry.update(url=pinned['url'], sha256=pinned['sha256'])
+        return
+    if spec.name not in _OLD_ADAPTERS or old.get('hf_repo') != new.get('hf_repo') or old.get('files') != new.get('files'):
+        return
+    keys = ('revision', 'sha256', 'revisions', 'full_snapshot')
+    if 'allow_patterns' in old or any(key in old and old[key] != new.get(key) for key in keys):
+        return
+    try:
+        code = (Path(spec.folder) / 'adapter.py').read_bytes().replace(b'\r\n', b'\n')
+    except OSError:
+        return
+    if hashlib.sha256(code).hexdigest() in _OLD_ADAPTERS[spec.name]:
+        spec.folder = catalog.folder
+        for key in keys:
+            if key in new:
+                old[key] = new[key]
+
+
+def find(name, project=None):
     """The description of the engine called `name` (or given as "package.module:Class"). Raises SystemExit if unknown."""
+    # A cached description is shared. Permission to use the class belongs to this config alone.
+    if ':' in name and (project is not None or configured_classes_only):
+        if name not in getattr(project, 'engine_classes', ()):
+            raise SystemExit(f'unknown engine "{name}": an engine class is used only when a project config names it')
     key = (name, home(), platform_keys())
     if key in _cache:
         return _cache[key]
@@ -249,6 +293,7 @@ def find(name):
             # Older installs keep a copy of the recipe. Refresh platform hints without
             # reinstalling the engine, changing its packages or editing the user's file.
             if spec.adapter == cat_spec.adapter and spec.runtime.get('module') == cat_spec.runtime.get('module'):
+                _refresh_model_pins(spec, cat_spec)
                 if 'speed_note' in cat_spec.specs and 'Apple Silicon' in spec.specs.get('speed_note', ''):
                     spec.specs['speed_note'] = cat_spec.specs['speed_note']
                 if cat_spec.runtime.get('requires_apple_silicon'):
@@ -264,7 +309,12 @@ def find(name):
     elif ':' in name:
         from .engines import load_class
 
-        spec = EngineSpec.from_class(name, load_class(name))
+        try:
+            spec = EngineSpec.from_class(name, load_class(name))
+        except SystemExit:
+            raise
+        except Exception as e:  # no such module or class, or a class that is no engine
+            raise SystemExit(f'engine "{name}" cannot be used: {type(e).__name__}: {e}') from None
     else:
         raise SystemExit(f'unknown engine "{name}"; known: {", ".join(known())} (or give "package.module:Class")')
     if spec.name != name and ':' not in name:

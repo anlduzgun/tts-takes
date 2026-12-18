@@ -36,14 +36,23 @@ style_prompt = true
 kind = "python"
 python = "3.11"
 packages = ["qwen-tts"]
+lock = "requirements.lock"   # exact versions with SHA-256 of every file, for every platform: python scripts/update_locks.py
+lock_excludes = ["gradio"]   # qwen-tts imports it only for its demo web UI (qwen_tts/cli/demo.py)
 module = "qwen_tts"
 
 [models]
-dir_env = "TTS_TAKES_QWEN3_TTS_DIR"         # or `model_dir` under [engines.qwen3-tts]: a folder with ONE model
+revision = "85e237c12c027371202489a0ec509ded67b5e4b5"
+dir_env = "TTS_TAKES_QWEN3_TTS_DIR"         # set on your computer: a folder with ONE model (a project file cannot)
 default_dir = "~/.tts-takes/models/qwen3-tts"
 hf_repo = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"   # downloaded whole into <models>/qwen3-tts/<owner>--<repo>
 size = "about 1.8 GB"
-files = ["config.json"]   # there once a download is complete
+files = ["config.json"]   # presence check only
+full_snapshot = true
+
+[models.revisions]
+"Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice" = "85e237c12c027371202489a0ec509ded67b5e4b5"
+"Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice" = "0c0e3051f131929182e2c023b9537f8b1c68adfe"
+"Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign" = "5ecdb67327fd37bb2e042aab12ff7391903235d3"
 
 [settings.model]
 default = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
@@ -82,6 +91,9 @@ help = "Reading speed; 1 is normal (used where the model supports it)."
 [ui]
 order = ["model", "voice", "language", "style_prompt", "speed"]
 
+[platforms.intel_mac.runtime]
+lock = "requirements-intel-mac.lock"   # Intel Macs: torch stopped building wheels for them (2.2 is the last), so older versions
+
 [platforms.apple_silicon]
 title = "Qwen3-TTS (MLX)"
 about = """Alibaba's open-weight Qwen3-TTS through mlx-audio on Apple Silicon. Nine built-in speakers in ten languages,
@@ -97,11 +109,19 @@ tags = ["mlx", "apple-silicon", "style-prompt", "multilingual"]
 
 [platforms.apple_silicon.runtime]
 packages = ["mlx-audio>=0.2.0"]
+lock = "requirements-apple-silicon.lock"   # macOS 14 or newer (the MLX wheels need it)
 module = "mlx_audio"
 
 [platforms.apple_silicon.models]
+revision = "f35faf19b0cc2160865af64ecf0f22f83d335135"
 hf_repo = "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit"
 size = "about 1.3 GB"
+
+[platforms.apple_silicon.models.revisions]
+"mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit" = "f35faf19b0cc2160865af64ecf0f22f83d335135"
+"mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16" = "6415d95f88be018ff9e46813119dc3bc12261328"
+"mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit" = "41d3337e8b7f2843a75841595fc14e4b9a7a4b96"
+"mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit" = "5c390979e4b93af5f2932f90742ca99c7dd04687"
 
 [platforms.apple_silicon.settings.model]
 default = "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit"

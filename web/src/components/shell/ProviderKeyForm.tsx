@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ExternalLink, KeyRound } from 'lucide-react'
 import { api } from '@/lib/api'
 import type { HubEngine, ProviderAuthStatus } from '@/types'
@@ -85,7 +85,7 @@ export function ProviderKeyForm({ engine, onSaved, onError, autoFocus, className
       </label>
       <p className="text-[11px] text-[var(--fg-muted)]">
         {engine.auth_status?.preferred_storage === 'keychain'
-          ? 'Saved outside your projects in Keychain, with a private local file as fallback.'
+          ? 'Saved in Keychain outside your projects.'
           : 'Saved outside your projects in a plain-text file with owner-only permissions.'}
       </p>
       {engine.auth?.key_url && (

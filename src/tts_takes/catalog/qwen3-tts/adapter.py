@@ -17,11 +17,10 @@ import platform
 import sys
 
 import numpy as np
-from tts_takes_engine import Engine, ask, log
+from tts_takes_engine import Engine, ask, fetch, log
 
 DEFAULT_MLX_REPO = 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit'
 DEFAULT_TORCH_REPO = 'Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice'
-DEFAULT_REPO = DEFAULT_MLX_REPO
 
 #: the built-in speakers of the CustomVoice models
 VOICES = ['Vivian', 'Serena', 'Ryan', 'Aiden', 'Ono Anna', 'Elias', 'Eldric Sage', 'Momo', 'Bunny']
@@ -141,13 +140,13 @@ class Qwen3TTSEngine(Engine):
         `<models_root>/qwen3-tts/<owner>--<repo>`."""
         return self._named_dir() or os.path.join(models_root(), self.name, repo.replace('/', '--'))
 
-    def _hf_cached(self, repo):
+    def _hf_cached(self, repo, revision):
         """The snapshot folder of an earlier download of `repo` in the Hugging Face cache (by mlx-audio, qwen-tts or
         another program), reused as it is, as Model Hub counts it as downloaded; None if there is none."""
         try:
             from huggingface_hub import try_to_load_from_cache
 
-            path = try_to_load_from_cache(repo, 'config.json')
+            path = try_to_load_from_cache(repo, 'config.json', revision=revision)
         except Exception:  # no huggingface_hub, or one without that function
             return None
         return os.path.dirname(path) if isinstance(path, str) else None
@@ -158,17 +157,28 @@ class Qwen3TTSEngine(Engine):
         d = self.local_dir(repo)
         if os.path.exists(os.path.join(d, 'config.json')):
             return d
-        cached = None if self._named_dir() else self._hf_cached(repo)
+        m = self._models()
+        revision = m.get('revision') if repo == m.get('hf_repo') else m.get('revisions', {}).get(repo)
+        if not revision:
+            raise SystemExit(f'No pinned revision for {repo}. Use a trusted local model folder or update the engine recipe.')
+        cached = None if self._named_dir() else self._hf_cached(repo, revision)
         if cached:
             return cached
-        m = self._models()
+        if not interactive:
+            raise SystemExit(
+                f'Qwen3-TTS model {repo} is not in {d}; nothing downloaded. '
+                'Download it in Model Hub → Download & Install, or answer yes when asked.'
+            )
+        folder = fetch(repo)  # in an engine process (no internet): tts-takes asks and downloads; run by hand: None
+        if folder:
+            return folder
         size = f' ({m["size"]})' if m.get('size') and repo == m.get('hf_repo') else ''
         licence = (self.spec or {}).get('license') or 'see the model card'
         question = (
             f'Qwen3-TTS needs the model {repo}{size} from https://huggingface.co/{repo} (licence: {licence}). '
             f'It goes into {d}. Download?'
         )
-        if not interactive or not ask(question):
+        if not ask(question):
             raise SystemExit(
                 f'Qwen3-TTS model {repo} is not in {d}; nothing downloaded. '
                 'Download it in Model Hub → Download & Install, or answer yes when asked.'
@@ -177,7 +187,7 @@ class Qwen3TTSEngine(Engine):
         from huggingface_hub import snapshot_download
 
         os.makedirs(d, exist_ok=True)
-        snapshot_download(repo_id=repo, local_dir=d)
+        snapshot_download(repo_id=repo, revision=revision, local_dir=d)
         return d
 
     def load(self):

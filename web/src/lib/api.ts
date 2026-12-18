@@ -11,7 +11,6 @@ import type {
   Notebook,
   NotebookCell,
   NotebookOutput,
-  NotebookSummary,
   Preferences,
   Preset,
   ProjectState,
@@ -38,6 +37,8 @@ export function lastLocalMutationAt(): number {
 export function markLocalMutation() {
   lastMutation = Date.now()
 }
+
+let signedOutShown = false
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
   const mutating = Boolean(init?.method && init.method.toUpperCase() !== 'GET')
@@ -67,6 +68,11 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
     data = text ? JSON.parse(text) : {}
   } catch {
     data = { detail: text }
+  }
+  if (r.status === 401 && import.meta.env?.PROD && !signedOutShown) {
+    // The studio was restarted (a new link) or opened without its link: its own page says how to open it again.
+    signedOutShown = true
+    window.location.reload()
   }
   if (!r.ok) {
     const errObj = data as { detail?: string; error?: string }
@@ -133,11 +139,6 @@ export const api = {
     req<Job>(`/api/projects/${pid}/generate`, { method: 'POST', body: JSON.stringify(body) }),
   variant: (pid: string, body: Record<string, unknown>) =>
     req<Job>(`/api/projects/${pid}/variant`, { method: 'POST', body: JSON.stringify(body) }),
-  phonemize: (pid: string, engine: string, settings: Record<string, unknown>, text: string) =>
-    req<{ phonemes: string }>(`/api/projects/${pid}/phonemize`, {
-      method: 'POST',
-      body: JSON.stringify({ engine, settings, text }),
-    }),
   exportProject: (pid: string, body: { dest?: string; apply_gain?: boolean; save_dest?: boolean }) =>
     req<{ dest: string; short_dest: string; count: number; missing: string[]; old_text: string }>(
       `/api/projects/${pid}/export`,
@@ -157,7 +158,6 @@ export const api = {
     req<{ ok: boolean }>(`/api/projects/${pid}/refs/${encodeURIComponent(filename)}`, { method: 'DELETE' }),
 
   // Notebooks
-  listNotebooks: (pid: string) => req<{ notebooks: NotebookSummary[] }>(`/api/projects/${pid}/notebooks`),
   createNotebook: (pid: string, title: string) =>
     req<{ notebook: Notebook }>(`/api/projects/${pid}/notebooks`, { method: 'POST', body: JSON.stringify({ title }) }),
   getNotebook: (pid: string, nid: string) => req<{ notebook: Notebook }>(`/api/projects/${pid}/notebooks/${nid}`),
@@ -236,10 +236,6 @@ export const api = {
       { method: 'DELETE' },
     ),
   hubStorage: () => req<HubStorage>('/api/hub/storage'),
-  installEngine: (name: string) =>
-    req<Job>(`/api/hub/engines/${encodeURIComponent(name)}/install`, { method: 'POST', body: JSON.stringify({ confirm: true }) }),
-  downloadModels: (name: string) =>
-    req<Job>(`/api/hub/engines/${encodeURIComponent(name)}/download`, { method: 'POST', body: JSON.stringify({ confirm: true }) }),
   updateEngine: (name: string) => req<Job>(`/api/hub/engines/${encodeURIComponent(name)}/update`, { method: 'POST' }),
   stopEngine: (name: string) => req<{ ok: boolean; stopped: number }>(`/api/hub/engines/${encodeURIComponent(name)}/stop`, { method: 'POST' }),
   /** Remove the engine's environment; with includeWeights its downloaded weights too (and optionally shared HF cache). */

@@ -85,32 +85,60 @@ def cmd_generate(a):
         print(f'done. Listen with: tts-takes listen {os.path.relpath(a.config)}')
 
 
-def _open_when_ready(port, url, timeout=60):
+def _studio_running(port):
+    """Recognize Studio (by the one address it answers without its link) before opening a browser or starting a
+    second instance."""
+    import json
+    import urllib.request
+    from http.client import HTTPException
+
+    try:
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/healthz', timeout=1.5) as response:
+            data = json.load(response)
+            return isinstance(data, dict) and data.get('tts_takes') is True
+    except (OSError, ValueError, HTTPException):
+        return False
+
+
+def _studio_link(port, path):
+    """The link that opens the studio on `port` signed in, read from its private token file; None if this account
+    cannot read it (a studio another account or Docker started)."""
+    from .api.access import link, read_token
+
+    token = read_token(port)
+    return link(f'http://localhost:{port}', token, path) if token else None
+
+
+def _open_when_ready(port, path, timeout=60):
     """Cold imports can take several seconds on a new install. Wait for this studio to answer."""
     import webbrowser
 
-    from .server import running
-
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if running(port):
-            webbrowser.open(url)
+        if _studio_running(port) and _studio_link(port, path):
+            webbrowser.open(_studio_link(port, path))
             return
         time.sleep(0.2)
-    print(f'Studio startup is taking longer than expected. Once ready, open {url}', file=sys.stderr)
+    print('Studio startup is taking longer than expected. Once ready, open the link printed above.', file=sys.stderr)
 
 
 def cmd_listen(a):
     from .projects import pid
-    from .server import running, serve
 
+    if a.legacy:
+        print('--legacy now opens Audio Lab Studio. You can remove the flag.', file=sys.stderr)
     config = a.config or ('tts-takes.toml' if os.path.exists('tts-takes.toml') else None)
     path = '/'
     if config:
         config = _project(config).config_path
-        path = f'/p/{pid(config)}/' if a.legacy else f'/projects/{pid(config)}'
-    url = f'http://localhost:{a.port}{path}'
-    if running(a.port):  # one studio for every project: open this one's page in the studio already running
+        path = f'/projects/{pid(config)}'
+    if _studio_running(a.port):
+        url = _studio_link(a.port, path)
+        if not url:
+            raise SystemExit(
+                f'A studio is already running on port {a.port}, but not one this account started: open it with the link '
+                'printed where it started (Docker: `docker compose logs studio`), or use --port for one of your own.'
+            )
         print(f'tts-takes is already running on port {a.port}: {url}')
         if not a.no_browser:
             import webbrowser
@@ -120,13 +148,10 @@ def cmd_listen(a):
     if not a.no_browser:
         import threading
 
-        threading.Thread(target=_open_when_ready, args=(a.port, url), daemon=True).start()
-    if a.legacy:
-        serve(config, a.port)
-    else:
-        from .api.app import serve_studio
+        threading.Thread(target=_open_when_ready, args=(a.port, path), daemon=True).start()
+    from .api.app import serve_studio
 
-        serve_studio(config, a.port)
+    serve_studio(config, a.port)
 
 
 def cmd_projects(a):
@@ -318,7 +343,7 @@ def main(argv=None):
     s.add_argument('config', nargs='?', help='the project config (default: tts-takes.toml here, else the home view)')
     s.add_argument('--port', type=int, default=8765)
     s.add_argument('--no-browser', action='store_true')
-    s.add_argument('--legacy', action='store_true', help='run the legacy single-page HTML server instead of Audio Lab v2')
+    s.add_argument('--legacy', action='store_true', help=argparse.SUPPRESS)
     s.set_defaults(fn=cmd_listen)
 
     s = sub.add_parser('projects', help='the projects on the home page; add or remove one (files are never touched)')

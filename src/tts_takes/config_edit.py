@@ -9,7 +9,7 @@ import json
 import os
 import re
 
-from . import notebooks, projects
+from . import notebooks, projects, vaultnote
 from .project import Project
 from .specs import find
 
@@ -89,14 +89,14 @@ def _write_cfg(config_path, cfg):
     os.replace(tmp, config_path)
 
 
-def _validate_take_entry(entry):
+def _validate_take_entry(entry, project=None):
     name = (entry.get('name') or '').strip()
     eng = (entry.get('engine') or '').strip()
     if not name or not NAME_RE.fullmatch(name):
         raise SystemExit(f'cast name "{name}": use letters, digits, - _ . only')
     if not eng:
         raise SystemExit('every voice cast entry needs an engine')
-    spec = find(eng)
+    spec = find(eng, project=project)
     clean = {'name': name, 'engine': eng}
     settings = entry.get('settings') if isinstance(entry.get('settings'), dict) else {}
     for k, v in {**{k: v for k, v in entry.items() if k in spec.defaults}, **settings}.items():
@@ -121,7 +121,7 @@ def update_project_settings(project, patch):
         cfg = dict(project.cfg)
         for k in ('title', 'export_dir', 'vault_note'):
             if k in patch:
-                val = (patch[k] or '').strip()
+                val = vaultnote.check(patch[k]) if k == 'vault_note' else (patch[k] or '').strip()
                 if val:
                     cfg[k] = val
                 else:
@@ -139,7 +139,7 @@ def update_project_settings(project, patch):
 
 def upsert_cast_profile(project, entry, old_name=None):
     """Add or update a [[takes]] Voice Cast profile in tts-takes.toml."""
-    clean = _validate_take_entry(entry)
+    clean = _validate_take_entry(entry, project)
     with project.locked():
         cfg = dict(project.cfg)
         takes = list(cfg.get('takes') or [])
@@ -183,6 +183,7 @@ def create_project_wizard(
     target_lufs=-18.0,
 ):
     """Create a complete Audio Lab project from the UI wizard (zero manual TOML)."""
+    vault_note = vaultnote.check(vault_note)
     folder = os.path.abspath(os.path.expanduser((folder or '').strip()))
     if not folder:
         raise SystemExit('choose a folder for the new project')

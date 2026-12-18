@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, ChevronRight, FileText, FolderOpen, Sparkles } from 'lucide-react'
 import { api } from '@/lib/api'
 import type { HubEngine } from '@/types'

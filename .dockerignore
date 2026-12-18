@@ -3,6 +3,7 @@
 !README.md
 !LICENSE
 !pyproject.toml
+!docker/requirements.txt
 !engine/pyproject.toml
 !engine/src/tts_takes_engine/**
 !src/tts_takes/**

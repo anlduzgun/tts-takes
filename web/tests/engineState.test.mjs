@@ -10,7 +10,6 @@ import {
   locationLabel,
   missingWeightsText,
   setupDestination,
-  setupNeeded,
   setupPhase,
   setupSizeText,
   setupStepLabel,
@@ -60,12 +59,11 @@ test('the setup job is the environment step below 40%, then the download', () =>
   assert.equal(setupStepLabel('install', 1), 'Downloading weights')
 })
 
-test('setupNeeded and isEngineReady agree for local engines', () => {
-  assert.equal(setupNeeded(engine()), true)
-  assert.equal(setupNeeded(engine({ installed: true })), true)
-  assert.equal(setupNeeded(engine({ installed: true, models_ready: true })), false)
-  assert.equal(setupNeeded(engine({ runnable: false })), false)
-  assert.equal(setupNeeded(engine({ provider_type: 'cloud' })), false)
+test('readiness requires local weights or a configured cloud engine', () => {
+  assert.equal(isEngineReady(engine()), false)
+  assert.equal(isEngineReady(engine({ installed: true })), false)
+  assert.equal(isEngineReady(engine({ models_ready: true })), false)
+  assert.equal(isEngineReady(engine({ runnable: false, installed: true, models_ready: true })), false)
   assert.equal(isEngineReady(engine({ installed: true, models_ready: true })), true)
   assert.equal(isEngineReady(engine({ provider_type: 'cloud', availability: 'needs_key' })), false)
   assert.equal(isEngineReady(engine({ provider_type: 'cloud', availability: 'ready' })), true)

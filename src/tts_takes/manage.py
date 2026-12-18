@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 
+from .engine_client import local_env
 from .specs import catalog_folder, find, home, known, read
 
 IGNORE = shutil.ignore_patterns('venv', '__pycache__', '*.pyc', '.git')
@@ -43,7 +44,7 @@ def _uv():
 def _run(cmd):
     """Run a command, its output going to the terminal. Tests replace this."""
     print('  $ ' + ' '.join(cmd), flush=True)
-    if subprocess.call(cmd) != 0:
+    if subprocess.call(cmd, env=local_env()) != 0:
         raise SystemExit(f'failed: {" ".join(cmd)}')
 
 
@@ -95,9 +96,38 @@ def _summary(spec, target):
     print(f'  licence:  {spec.data.get("license", "not stated")}')
     print(
         f'  installs: Python {rt.get("python", "3.11")} with {", ".join(rt.get("packages", [])) or "no packages"} into {target}'
+        + (' (the exact versions of its lock file, each checked against its SHA-256)' if rt.get('lock') else '')
     )
     if sizes:
         print(f'  models:   {"; ".join(sizes)}; downloaded on first use, after asking')
+
+
+def lock_file(spec):
+    """The engine's lock file (`[runtime] lock`, in its own folder), or None for an engine that has none."""
+    lock = spec.runtime.get('lock')
+    if not lock:
+        return None
+    if os.path.isabs(lock) or os.path.normpath(lock).startswith('..'):
+        raise SystemExit(f'{spec.name}: [runtime] lock must name a file in the engine folder, not {lock}')
+    path = os.path.join(spec.folder or '', lock)
+    if not os.path.isfile(path):
+        raise SystemExit(f'{spec.name}: its lock file {path} is missing; reinstall the engine (`tts-takes engine update`)')
+    return path
+
+
+def install_commands(uv, py, spec, upgrade=False):
+    """How an engine's environment gets its packages. With a lock file: exactly the versions it names, every file
+    checked against its SHA-256 and none built from source (so no package's build script runs), and whatever else was
+    in the environment (an older version's leftovers) taken out; then tts-takes-engine from this checkout, built with
+    the setuptools the lock pinned. An engine without a lock (one you wrote) gets its `packages` as they resolve today."""
+    lock = lock_file(spec)
+    if lock:
+        return [
+            [uv, 'pip', 'sync', '--python', py, '--require-hashes', '--only-binary', ':all:', lock],
+            [uv, 'pip', 'install', '--python', py, '--no-deps', '--no-build-isolation', '-e', engine_source()],
+        ]
+    packages = spec.runtime.get('packages', [])
+    return [[uv, 'pip', 'install', '--python', py, *(['--upgrade'] if upgrade else []), '-e', engine_source(), *packages]]
 
 
 def _install(target, spec):
@@ -108,7 +138,8 @@ def _install(target, spec):
     venv = os.path.join(target, 'venv')
     _run([uv, 'venv', '--quiet', '--allow-existing', '--python', str(rt.get('python', '3.11')), venv])
     py = venv_python(spec.name) or os.path.join(venv, 'bin', 'python')
-    _run([uv, 'pip', 'install', '--python', py, '-e', engine_source(), *rt.get('packages', [])])
+    for cmd in install_commands(uv, py, read(target)):
+        _run(cmd)
 
 
 def add(what, yes=False):
@@ -182,5 +213,6 @@ def update(name, yes=False):
     if not py:
         _install(target, spec)
     else:
-        _run([uv, 'pip', 'install', '--python', py, '--upgrade', '-e', engine_source(), *spec.runtime.get('packages', [])])
+        for cmd in install_commands(uv, py, spec, upgrade=True):
+            _run(cmd)
     print(f'updated {name}')

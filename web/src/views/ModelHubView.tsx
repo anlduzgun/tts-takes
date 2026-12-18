@@ -435,6 +435,10 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
       ['Speed', specs?.speed_note],
       ['Model size', local && specs?.disk_size],
       ['On disk', local && storageRow(eng)],
+      [
+        'Internet',
+        local && eng.internet && (eng.internet.blocked ? `None while it runs (${eng.internet.how})` : `Allowed: ${eng.internet.how}`),
+      ],
       ['Pricing', specs?.pricing_note],
       ['Watermark', specs?.watermark && specs.watermark !== 'None' && specs.watermark],
       ['License', eng.license],
@@ -549,14 +553,20 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
                 <Button size="xs" variant="ghost" disabled={testingName === eng.name} onClick={() => void handleTestProvider(eng)}>
                   <ShieldCheck className="w-3 h-3" /> {testingName === eng.name ? 'Testing…' : 'Test'}
                 </Button>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => setKeyFormOpen((p) => ({ ...p, [eng.name]: !p[eng.name] }))}
-                >
-                  <KeyRound className="w-3 h-3" /> Replace key
-                </Button>
-                {auth?.configured && !String(auth.source || '').startsWith('env') && (
+                {auth?.source?.startsWith('env:') ? (
+                  <span className="text-[11px] text-[var(--fg-muted)]">
+                    Update {auth.source.slice(4)} and restart Studio to change this key.
+                  </span>
+                ) : (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => setKeyFormOpen((p) => ({ ...p, [eng.name]: !p[eng.name] }))}
+                  >
+                    <KeyRound className="w-3 h-3" /> Replace key
+                  </Button>
+                )}
+                {auth?.configured && !auth.source?.startsWith('env:') && (
                   <Button
                     size="xs"
                     variant="ghost"

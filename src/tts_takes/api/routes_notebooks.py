@@ -18,8 +18,8 @@ def _proj(pid: str) -> Project:
     return Project(cfg)
 
 
-def _check_cloud_consent(engine_names):
-    problem = secrets.missing_cloud_consent(engine_names)
+def _check_cloud_consent(project, engine_names):
+    problem = secrets.missing_cloud_consent(engine_names, project)
     if problem:
         raise HTTPException(status_code=400, detail=problem)
 
@@ -183,7 +183,7 @@ def start_cell_run(jobs, p: Project, pid: str, nid: str, cid: str, target_ids=No
             raise SystemExit('add at least one model target before running this cell')
         if not (cell.get('text') or '').strip():
             raise SystemExit('cell text is empty')
-        _check_cloud_consent([t['engine'] for t in targets])
+        _check_cloud_consent(p, [t['engine'] for t in targets])
     except SystemExit as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
 
@@ -211,7 +211,7 @@ def fork_cell_output(pid: str, nid: str, cid: str, oid: str, body: ForkOutputBod
         if not base:
             raise SystemExit(f'output "{oid}" not found')
         eng = body.engine or base['engine']
-        _check_cloud_consent([eng])
+        _check_cloud_consent(p, [eng])
     except SystemExit as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
 

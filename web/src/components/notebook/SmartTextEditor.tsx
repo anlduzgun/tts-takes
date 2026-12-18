@@ -1,5 +1,5 @@
 import { shortcut } from '@/lib/shortcuts'
-import React, { useLayoutEffect, useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { Brackets } from 'lucide-react'
 import { cn } from '@/components/ui'
 

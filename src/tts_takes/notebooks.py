@@ -334,7 +334,7 @@ def run_cell(project, notebook_id, cell_id, target_ids=None, log=print, by='note
         rel_wav = f'audio/{nb_folder}/{cell_id}/{oid}.wav'
         abs_wav = project.file(rel_wav)
         eng = t['engine']
-        spec = find(eng)
+        spec = find(eng, project=project)
         seed = t.get('seed')
         if seed is None and not spec.deterministic:
             seed = int(pysecrets.randbelow(2**31 - 1) + 1)
@@ -410,7 +410,7 @@ def fork_output(
     if not base:
         raise SystemExit(f'output "{output_id}" not found')
     eng = engine or base['engine']
-    spec = find(eng)
+    spec = find(eng, project=project)
     merged = dict(base.get('settings') or {}) if eng == base['engine'] else dict(spec.defaults)
     merged.update(settings or {})
     src_text = text if text is not None else (base.get('source_text') or cell.get('text') or '')

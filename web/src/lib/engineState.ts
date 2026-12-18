@@ -39,11 +39,6 @@ export function quickLabEngines(engines: HubEngine[], choices: Record<string, bo
   })
 }
 
-/** A runnable local engine that still needs Download & Install (environment and/or weights). */
-export function setupNeeded(e: Pick<HubEngine, 'runnable' | 'provider_type' | 'installed' | 'models_ready'>): boolean {
-  return e.runnable && e.provider_type === 'local' && !(e.installed && e.models_ready)
-}
-
 /** Human size of the weights still missing, e.g. "325 MB + 28 MB". */
 export function missingWeightsText(e: Pick<HubEngine, 'missing_models'>): string {
   const sizes = e.missing_models.map((m) => m.size).filter(Boolean) as string[]

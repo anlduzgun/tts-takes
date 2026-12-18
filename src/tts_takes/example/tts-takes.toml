@@ -11,12 +11,11 @@ target_lufs = -18.0      # loudness the export's gain brings every line to (spee
 "300,000" = "three hundred thousand"
 
 # Optional per-engine options.
-# [engines.kokoro]
-# model_dir = "~/.cache/tts-takes/kokoro"        # where the two model files live (downloaded on first use, after asking)
-# python = "/path/to/python"                      # only to run Kokoro from another environment than `engine add` made
 # [engines.chatterbox]
-# model_dir = "path/to/chatterbox/weights"         # a folder with the five weight files, instead of the Hugging Face cache
 # device = "cpu"                                    # default: cuda, then Apple's mps, then cpu
+# Where an engine's model files are, and which Python runs it, belong to your computer, not to a project you may
+# share: a project file cannot set them. Use the models folder in Studio Settings, or TTS_TAKES_KOKORO_DIR,
+# TTS_TAKES_CHATTERBOX_DIR, TTS_TAKES_KOKORO_PYTHON ... in your environment.
 
 # One [[takes]] entry per take you want of every line. Each gets its own column on the page.
 

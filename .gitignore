@@ -7,6 +7,8 @@ takes/
 !web/src/components/takes/
 .DS_Store
 .pytest_cache/
+.coverage
+.coverage.*
 .ruff_cache/
 .mcp.json
 web/node_modules/

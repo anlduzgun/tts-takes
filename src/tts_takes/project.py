@@ -28,6 +28,24 @@ from .specs import find
 
 _held = threading.local()  # project locks this thread holds
 
+#: Engine options a project file may not set. `python` names a program to run and `model_dir` a folder of model files
+#: that are loaded without being checked: a project someone sends you could bring both along. They describe this
+#: computer, not the project, so they are set on it instead (see machine_setting) and never read from a project file.
+MACHINE_ONLY = ('python', 'model_dir')
+
+
+def env_name(engine):
+    """The engine's name as it appears in environment variables: TTS_TAKES_<this>_PYTHON, TTS_TAKES_<this>_DIR."""
+    return re.sub(r'[^A-Za-z0-9]', '_', engine).upper()
+
+
+def machine_setting(engine, option):
+    """Where this computer sets what a project file may not (MACHINE_ONLY)."""
+    if option == 'python':
+        return f'TTS_TAKES_{env_name(engine)}_PYTHON=/path/to/python'
+    return f'TTS_TAKES_{env_name(engine)}_DIR=/path/to/models (or the models folder in Studio Settings)'
+
+
 ID = re.compile(r'^\[(?!\[)([A-Za-z0-9_.-]+)\]\s+')
 MAX = re.compile(r'\s*\|\s*max\s+([\d.]+)\s*s?\s*$', re.I)
 
@@ -88,7 +106,14 @@ class Project:
         self.export_dir = self.path(c['export_dir']) if c.get('export_dir') else self.file('export')
         self.target_lufs = float(c.get('target_lufs', -18.0))
         self.pronounce = c.get('pronounce', {})
-        self.engine_opts = c.get('engines', {})
+        self.engine_opts, self.refused_opts = {}, {}
+        engines = c.get('engines', {})
+        for name, opts in engines.items() if isinstance(engines, dict) else ():
+            opts = dict(opts) if isinstance(opts, dict) else {}
+            refused = [k for k in MACHINE_ONLY if opts.pop(k, None) not in (None, '')]
+            self.engine_opts[name] = opts
+            if refused:
+                self.refused_opts[name] = refused
         if os.path.exists(self.script_path):
             with open(self.script_path, encoding='utf-8') as f:
                 self.lines = parse_script(f.read())
@@ -97,7 +122,22 @@ class Project:
         for l in self.lines:
             l['spoken'] = spoken(l['text'], self.pronounce)
             l['marks'] = [spoken(m, self.pronounce) for m in re.findall(r'\[\[(.+?)\]\]', l['text'])]
-        self.takes = self._takes(c.get('takes', []))
+        takes = c.get('takes', [])
+        self.engine_classes = frozenset(t['engine'] for t in takes if isinstance(t.get('engine'), str) and ':' in t['engine'])
+        self.takes = self._takes(takes)
+
+    def check_engine_opts(self, engine):
+        """Refuse to start an engine whose [engines.<engine>] in this project file sets what only this computer may
+        (MACHINE_ONLY): the project still opens, and its takes still play."""
+        refused = self.refused_opts.get(engine)
+        if refused:
+            where = '; '.join(machine_setting(engine, k) for k in refused)
+            raise SystemExit(
+                f'{os.path.basename(self.config_path)}: [engines.{engine}] sets {" and ".join(refused)}, which a project '
+                'file may not: it could make tts-takes run a program, or load model files without checking them, that '
+                f'came with the project. Remove {"them" if len(refused) > 1 else "it"} there and set it on this computer '
+                f'instead: {where}'
+            )
 
     def path(self, p):
         return p if os.path.isabs(p) else os.path.normpath(os.path.join(self.root, os.path.expanduser(p)))
@@ -113,7 +153,7 @@ class Project:
                 raise SystemExit('every [[takes]] entry needs a name and an engine')
             if not re.fullmatch(r'[A-Za-z0-9_.-]+', name):
                 raise SystemExit(f'take name "{name}": use letters, digits, - _ . only')
-            defaults = find(eng).defaults
+            defaults = find(eng, project=self).defaults
             seeds = sp.pop('seeds', None) or [sp.pop('seed', 7)]
             sp.pop('seed', None)
             note = sp.pop('note', '')

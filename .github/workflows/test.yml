@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+# The tests only read the repository.
+permissions:
+  contents: read
+
 concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true
@@ -17,21 +21,49 @@ jobs:
         os: [ubuntu-latest, macos-latest]
         python: ["3.10", "3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ matrix.python }}
       # The engines (and their gigabytes of models) are not installed here: the tests cover everything around them.
       - run: pip install -e ./engine -e ".[test]" ruff
-      - run: ruff check src engine tests
-      - run: ruff format --check src engine tests
-      - run: pytest -q
+      - run: ruff check src engine tests scripts
+      - run: ruff format --check src engine tests scripts
+      - if: matrix.os != 'ubuntu-latest' || matrix.python != '3.12'
+        run: python -m pytest -q
+      - name: Measure branches and engine subprocesses
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: |
+          python -m pip install coverage==7.18.0
+          python -m coverage run -m pytest -q
+          python -m coverage combine
+          python -m coverage report -m
+
+  # Every Python lock is what its inputs give, complete and wheel-only on every platform it serves, and no hash in it
+  # was changed by hand. Each engine environment and the Studio image install exactly these files.
+  locks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install --require-hashes --only-binary :all: -r scripts/requirements-ci.txt
+      - run: python scripts/update_locks.py --check
 
   windows-notebook:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
       - run: python -m pip install -e ./engine -e ".[test]"
@@ -47,11 +79,14 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "24"
-      - run: npm ci
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run typecheck
       - run: npm run build
@@ -62,7 +97,9 @@ jobs:
       TTS_CONTAINER: tts-takes-ci
       TTS_PROJECTS_DIR: ${{ github.workspace }}/tts-takes-projects
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - name: Prepare the project mount for the studio user
         run: sudo install -d -o 1000 -g 1000 "$TTS_PROJECTS_DIR"
       - run: docker compose up --build --detach --wait

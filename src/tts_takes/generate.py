@@ -29,13 +29,16 @@ def ref_file(project, ref):
 
 
 def engine_python(project, engine):
-    """Which Python runs an engine: the config's `python`, then $TTS_TAKES_<ENGINE>_PYTHON, then the environment
-    `tts-takes engine add` made (~/.tts-takes/engines/<engine>/venv), then this Python if it has the engine installed.
-    `project` may be None (`doctor` without a config): then only the environment variable and the lookup apply."""
-    opts = project.engine_opts.get(engine, {}) if project else {}
-    py = opts.get('python') or os.environ.get(f'TTS_TAKES_{engine.upper()}_PYTHON')
+    """Which Python runs an engine: $TTS_TAKES_<ENGINE>_PYTHON (set on this computer, never in a project file: see
+    project.MACHINE_ONLY), then the environment `tts-takes engine add` made (~/.tts-takes/engines/<engine>/venv), then
+    this Python if it has the engine installed. `project` may be None (`doctor` without a config)."""
+    from .project import env_name
+
+    if project is not None:
+        project.check_engine_opts(engine)  # a project file never names the program that runs an engine
+    py = os.environ.get(f'TTS_TAKES_{env_name(engine)}_PYTHON') or os.environ.get(f'TTS_TAKES_{engine.upper()}_PYTHON')
     if py:
-        py = project.path(py) if project else os.path.abspath(os.path.expanduser(py))
+        py = os.path.abspath(os.path.expanduser(py))
         if not os.path.exists(py):
             raise SystemExit(f'{engine}: no Python at {py}')
         return py
@@ -44,12 +47,12 @@ def engine_python(project, engine):
     py = venv_python(engine)
     if py:  # added with `tts-takes engine add`
         return py
-    mod = find(engine).runtime.get('module')
+    mod = find(engine, project=project).runtime.get('module')
     if mod is None or importlib.util.find_spec(mod):
         return sys.executable
     raise SystemExit(
-        f'{engine} is not installed. Add it with `tts-takes engine add {engine}`, or set `python` under '
-        f'[engines.{engine}] in the config.'
+        f'{engine} is not installed. Add it with `tts-takes engine add {engine}`, or point '
+        f'TTS_TAKES_{env_name(engine)}_PYTHON at a Python that has it.'
     )
 
 
@@ -58,7 +61,7 @@ def engine_process(project, engine):
     from .engine_client import Engine
 
     opts = project.engine_opts.get(engine, {}) if project else {}
-    return Engine(engine, find(engine), engine_python(project, engine), opts)
+    return Engine(engine, find(engine, project=project), engine_python(project, engine), opts)
 
 
 def _load_builtin_engine(spec, options=None):
@@ -89,7 +92,7 @@ def run_engine(project, engine, jobs, log=print):
     """Read jobs with one engine: in-process for lightweight builtin/cloud engines, or in its own isolated process."""
     if not jobs:
         return
-    spec = find(engine)
+    spec = find(engine, project=project)
     opts = project.engine_opts.get(engine, {}) if project else {}
     if spec.runtime.get('kind') == 'builtin':
         from tts_takes_engine.audio import render
@@ -192,7 +195,7 @@ def _job(
             'variant': variant,
             'take': take,
             'engine': engine,
-            'provider_type': find(engine).provider_type,
+            'provider_type': find(engine, project=project).provider_type,
             'settings': settings,
             'seed': int(seed),
             'text': say,
@@ -388,7 +391,7 @@ def make_variant(
     line = project.line(line_id)
     info = variant_info(project, line_id, base)
     eng = engine or info['engine']
-    spec = find(eng)
+    spec = find(eng, project=project)
     new = dict(info['settings']) if eng == info['engine'] else dict(spec.defaults)
     unknown = set(settings or {}) - set(spec.defaults)
     if unknown:
@@ -430,7 +433,7 @@ def phonemize(project, engine, settings, text):
     """The engine's phonemes for a text (run in the engine's environment)."""
     from .project import spoken
 
-    if not find(engine).phonemes:
+    if not find(engine, project=project).phonemes:
         raise SystemExit(f'{engine} does not work with phonemes')
     return engine_process(project, engine).call('phonemize', text=spoken(text, project.pronounce), settings=settings or {})[
         'phonemes'
@@ -440,7 +443,7 @@ def phonemize(project, engine, settings, text):
 def list_voices(project, engine):
     """The engine's voice names (for engines with a list of voices), asked in the engine's own environment.
     Empty if it has none, is not installed, or its voice files are not downloaded yet."""
-    spec = find(engine)
+    spec = find(engine, project=project)
     if spec.voices != 'list':
         return []
     if spec.runtime.get('kind') == 'builtin':
@@ -473,7 +476,7 @@ def synth_single(
     """Synthesize one standalone clip (used by Audio Lab Notebook cells and voice auditions) and return measurements."""
     from .project import spoken
 
-    spec = find(engine)
+    spec = find(engine, project=project)
     merged = dict(spec.defaults)
     for k, v in (settings or {}).items():
         if k not in spec.defaults:
