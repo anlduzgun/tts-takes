@@ -68,9 +68,10 @@ def load_class(path):
     return getattr(importlib.import_module(mod), cls)
 
 
-# Set by the engine process while it answers a request, so questions and progress reach whoever asked.
+# Set by the engine process while it answers a request, so questions, progress and downloads reach whoever asked.
 _asker = None
 _logger = None
+_fetcher = None
 
 
 def ask(question):
@@ -92,3 +93,13 @@ def log(message):
         _logger(message)
     else:
         print(message, flush=True)
+
+
+def fetch(repo):
+    """The folder with Hugging Face model `repo`, downloaded first if it is not there yet. In an engine process (which
+    has no internet) tts-takes downloads it: after asking, only a model the engine's description pins (its `hf_repo`
+    or one in [models.revisions]), every file checked. Raises SystemExit if it is not downloaded. Elsewhere (an
+    adapter run by hand) returns None: the adapter downloads it itself."""
+    if _fetcher is not None:
+        return _fetcher(repo)
+    return None

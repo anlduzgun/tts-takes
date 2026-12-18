@@ -1,10 +1,36 @@
+# Dependabot keeps the pinned GitHub Actions, the Docker base images and the web app's npm packages current, and opens
+# a security update for any of them as soon as an advisory is published (security updates skip the cooldown).
+#
+# The Python locks (docker/requirements.txt, each engine's requirements*.lock, scripts/requirements-ci.txt) are not
+# Dependabot's: they are universal, hash-locked uv files that Dependabot cannot rewrite faithfully. They are written by
+# scripts/update_locks.py, checked on every push (test.yml) and audited for advisories every week (dependencies.yml).
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7 # a release that turns out to be compromised is usually pulled within days
+    groups:
+      actions:
+        patterns: ["*"]
+
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    open-pull-requests-limit: 5
+    groups:
+      web:
+        update-types: [minor, patch]

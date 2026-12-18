@@ -1,0 +1,79 @@
+# Advisories that scripts/audit_locks.py reports in the engine locks and that cannot be fixed here yet: the engine's own
+# package pins the vulnerable version exactly, or no fixed version exists. Each entry holds for that package at that
+# version only, until `review_by`: a new version, a new advisory or a passed date fails the weekly check again until
+# someone has looked. Take an entry out as soon as its fix can be locked (scripts/update_locks.py --upgrade-package).
+#
+# What they have in common: nearly all need a crafted model repository, checkpoint or tensor program. The catalog
+# engines load only weights pinned to a Hugging Face commit (Chatterbox's also checked against their SHA-256 before
+# loading), never pass trust_remote_code, never save tokenizers, and run fixed graphs on the text you write.
+
+[[accepted]]
+package = "torch"
+version = "2.6.0"
+ids = ["PYSEC-2025-189", "PYSEC-2025-190", "PYSEC-2025-191", "PYSEC-2025-192", "PYSEC-2025-193", "PYSEC-2025-194",
+       "PYSEC-2025-195", "PYSEC-2025-198", "PYSEC-2025-199", "PYSEC-2025-200", "PYSEC-2025-201", "PYSEC-2025-202",
+       "PYSEC-2025-203", "PYSEC-2025-204", "PYSEC-2025-205", "PYSEC-2025-206", "PYSEC-2025-207", "PYSEC-2025-208",
+       "PYSEC-2025-209", "PYSEC-2026-139", "PYSEC-2026-1856", "PYSEC-2026-1970", "PYSEC-2026-2286"]
+why = """chatterbox-tts 0.1.7 (its newest release) requires torch==2.6.0. The advisories are crashes, wrong results or
+memory errors in operators (mkldnn pooling, ctc_loss, lstm_cell, jit.script, inductor) reached by crafted tensor
+programs, and the weights_only unpickler and pt2 loader reached by a crafted checkpoint. Chatterbox runs its own fixed
+model; its one pickled file (conds.pt) and its safetensors are checked against their SHA-256 before torch reads them."""
+review_by = 2027-03-18
+
+[[accepted]]
+package = "transformers"
+version = "5.2.0"
+ids = ["PYSEC-2026-2289", "PYSEC-2026-2290", "PYSEC-2026-3929", "PYSEC-2026-4174"]
+why = """chatterbox-tts 0.1.7 requires transformers==5.2.0. Each advisory needs a model repository the attacker controls
+(a config.json naming another repository's attention code, a LightGlue config, a tokenizer chat_template written by
+save_pretrained, a custom_generate module). Chatterbox loads only the SHA-256-checked files of a pinned commit, builds
+its Llama backbone from code, and never saves a tokenizer or loads custom generate code."""
+review_by = 2027-03-18
+
+[[accepted]]
+package = "diffusers"
+version = "0.29.0"
+ids = ["PYSEC-2026-2446", "PYSEC-2026-40", "PYSEC-2026-41"]
+why = """chatterbox-tts 0.1.7 requires diffusers==0.29.0, for a few attention and normalisation layers. The advisories
+are trust_remote_code bypasses in DiffusionPipeline.from_pretrained, which Chatterbox never calls."""
+review_by = 2027-03-18
+
+[[accepted]]
+package = "setuptools"
+version = "80.10.2"
+ids = ["GHSA-xmj3-9gf7-h52w", "PYSEC-2026-3447"]
+why = """Chatterbox's Perth watermarker imports pkg_resources, which setuptools 81 removed, so its lock keeps setuptools
+below 81. The advisories are in building source distributions on macOS (MANIFEST.in exclusions) and in the legacy
+installation of wheels on Windows; the engine environment builds only tts-takes-engine, from this repository, and
+installs every package as a hash-checked wheel with uv."""
+review_by = 2027-03-18
+
+[[accepted]]
+package = "transformers"
+version = "4.57.3"
+ids = ["PYSEC-2025-217", "PYSEC-2026-2288", "PYSEC-2026-2289", "PYSEC-2026-2290", "PYSEC-2026-3929", "PYSEC-2026-4174"]
+why = """qwen-tts 0.1.1 (its newest release) requires transformers==4.57.3. Besides the model-repository advisories
+above (see transformers 5.2.0) these are the X-CLIP checkpoint conversion script and Trainer's RNG state loading:
+training code that synthesis never runs. Qwen3-TTS loads only its models pinned to a commit in engine.toml."""
+review_by = 2027-03-18
+
+[[accepted]]
+package = "accelerate"
+version = "1.12.0"
+ids = ["PYSEC-2026-3804"]
+why = """No fixed version exists. Path traversal through the weight_map of a crafted sharded checkpoint index in
+load_checkpoint_in_model; Qwen3-TTS loads only its models pinned to a commit in engine.toml."""
+review_by = 2027-03-18
+
+[[accepted]]
+package = "torch"
+version = "2.2.2"
+ids = ["PYSEC-2024-259", "PYSEC-2025-41", "PYSEC-2025-189", "PYSEC-2025-190", "PYSEC-2025-191", "PYSEC-2025-192",
+       "PYSEC-2025-193", "PYSEC-2025-194", "PYSEC-2025-195", "PYSEC-2025-198", "PYSEC-2025-203", "PYSEC-2025-204",
+       "PYSEC-2025-205", "PYSEC-2025-206", "PYSEC-2025-207", "PYSEC-2025-208", "PYSEC-2025-209", "PYSEC-2026-139",
+       "PYSEC-2026-1856", "PYSEC-2026-1970", "PYSEC-2026-2286"]
+why = """Only in qwen3-tts on Intel Macs: torch 2.2.2 is the last torch built for them. Besides the operator advisories
+of torch 2.6.0 this includes torch.load(weights_only=True) running a crafted pickle (PYSEC-2025-41) and the RPC
+framework (PYSEC-2024-259), which synthesis never uses. Qwen3-TTS loads only its models pinned to a commit. If this is
+not acceptable, drop qwen3-tts's [platforms.intel_mac] lock: the Model Hub then cannot install it on an Intel Mac."""
+review_by = 2027-03-18

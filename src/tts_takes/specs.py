@@ -71,8 +71,7 @@ def platform_keys():
         keys.append('linux')
     elif sys.platform == 'darwin':
         keys.append('darwin')
-        if is_apple_silicon():
-            keys.append('apple_silicon')
+        keys.append('apple_silicon' if is_apple_silicon() else 'intel_mac')
     elif sys.platform == 'win32':
         keys.append('windows')
     return tuple(keys)

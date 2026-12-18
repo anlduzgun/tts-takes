@@ -38,6 +38,8 @@ export function markLocalMutation() {
   lastMutation = Date.now()
 }
 
+let signedOutShown = false
+
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
   const mutating = Boolean(init?.method && init.method.toUpperCase() !== 'GET')
   const headers: Record<string, string> = {}
@@ -66,6 +68,11 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
     data = text ? JSON.parse(text) : {}
   } catch {
     data = { detail: text }
+  }
+  if (r.status === 401 && import.meta.env?.PROD && !signedOutShown) {
+    // The studio was restarted (a new link) or opened without its link: its own page says how to open it again.
+    signedOutShown = true
+    window.location.reload()
   }
   if (!r.ok) {
     const errObj = data as { detail?: string; error?: string }

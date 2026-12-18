@@ -435,6 +435,10 @@ export function ModelHubView({ engines, jobs, onRefresh, onToast }: Props) {
       ['Speed', specs?.speed_note],
       ['Model size', local && specs?.disk_size],
       ['On disk', local && storageRow(eng)],
+      [
+        'Internet',
+        local && eng.internet && (eng.internet.blocked ? `None while it runs (${eng.internet.how})` : `Allowed: ${eng.internet.how}`),
+      ],
       ['Pricing', specs?.pricing_note],
       ['Watermark', specs?.watermark && specs.watermark !== 'None' && specs.watermark],
       ['License', eng.license],

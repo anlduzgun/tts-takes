@@ -68,7 +68,7 @@ Launch the local Audio Lab Studio:
 tts-takes listen
 ```
 
-Studio opens at **`http://localhost:8765/`**. Existing project bookmarks open in Studio.
+Studio opens in your browser, signed in. Each start makes a new private link: other accounts on this computer, and containers that can reach its port, cannot use Studio without it. To open a running Studio again, for example after closing the tab, run `tts-takes listen` again.
 
 1. Open **Model Hub** and click **Download & Install** on any local engine (or add a cloud API key with explicit consent).
 2. Try a quick line across ready engines right from **Quick Lab** on the home screen, or create a project with Audio Notebooks and a Production Script.
@@ -92,7 +92,7 @@ git clone https://github.com/anlduzgun/tts-takes && cd tts-takes
 docker compose up --build
 ```
 
-Then open **`http://localhost:8765/`**. Projects persist in `./tts-takes-projects` (set `TTS_PROJECTS_DIR` to change it) and models persist in the `studio-home` volume.
+Then open the link Studio prints when it starts (`docker compose logs studio`): it signs your browser in and changes with each start. Projects persist in `./tts-takes-projects` (set `TTS_PROJECTS_DIR` to change it) and models persist in the `studio-home` volume.
 
 ---
 
@@ -165,7 +165,7 @@ takes/.slices/
 
 **Obsidian / Markdown vault integration:** Set `vault_note = "~/Documents/Notes/Projects/MyFilm/Voice-over.md"` in `tts-takes.toml` to keep an auto-updated project summary note in your vault (paths, picks, notes, and recent changes only—never audio files). The note must be a Markdown file (`.md`); tts-takes writes no other kind of file there.
 
-**Open only projects you trust.** A project's `tts-takes.toml` can run programs on your computer: `python = "..."` under `[engines.<name>]` names the program that runs an engine, and an engine given as `"package.module:Class"` is imported. Treat a project folder from someone else like a script from them: read its `tts-takes.toml` before you open it.
+**Projects from others.** A project's `tts-takes.toml` holds text, settings and voice clips. It cannot name a program to run an engine or a folder of model files (those are set on your computer, see below), and engines never import code from a project folder. An engine given as `"package.module:Class"` is imported only from packages already installed on this computer. Engines you add with `tts-takes engine add` are code, though: add them only from sources you trust.
 
 ### Script syntax & export manifest
 
@@ -238,7 +238,10 @@ rm -rf ~/.tts-takes ~/.cache/tts-takes
 
 Every engine is a self-contained two-file folder (`engine.toml` + `adapter.py`), runnable via `tts-takes engine add path/to/my-engine/`:
 
-- **`engine.toml`:** Declares settings, sliders, capabilities, packages, model files (with optional SHA-256 checksums), and optional `[platforms.<key>]` overrides (`apple_silicon`, `linux`, `darwin`, `windows`). See [`catalog/kokoro/engine.toml`](src/tts_takes/catalog/kokoro/engine.toml) and [`catalog/qwen3-tts/engine.toml`](src/tts_takes/catalog/qwen3-tts/engine.toml).
+- **`engine.toml`:** Declares settings, sliders, capabilities, packages, model files (with optional SHA-256 checksums), and optional `[platforms.<key>]` overrides (`apple_silicon`, `intel_mac`, `linux`, `darwin`, `windows`). See [`catalog/kokoro/engine.toml`](src/tts_takes/catalog/kokoro/engine.toml) and [`catalog/qwen3-tts/engine.toml`](src/tts_takes/catalog/qwen3-tts/engine.toml).
+- **Packages:** Without a lock file, `packages` is installed as it resolves at install time. To pin every version and file hash, name a lock under `[runtime] lock` and write it with `uv pip compile --generate-hashes` (the catalog's own are written by [`scripts/update_locks.py`](scripts/update_locks.py)). The engine environment then holds exactly that file.
+- **Keys:** Engine processes get no credentials from your environment (`*_API_KEY`, `*_TOKEN`, `*_SECRET`, `*_PASSWORD`, cloud provider variables, the SSH agent). An engine that reads a key from the environment names it under `[auth] env_vars`.
+- **Internet:** Engine processes run without internet (see below). Plain model files listed under `[[models.files]]` are downloaded by tts-takes before the engine starts. A Hugging Face model the adapter needs while it runs comes from `tts_takes_engine.fetch(repo)`, which has tts-takes download it, but only a repo the description pins to a commit (`[models] hf_repo` and `revision`, or `[models.revisions]`). An engine that must reach a service while it runs sets `[runtime] network = true`; `tts-takes doctor` and Model Hub then say it has internet.
 - **`adapter.py`:** Subclasses `tts_takes_engine.Engine` and implements `load()` + `synth(text, settings, seed, phonemes=None) -> (mono_float32, sample_rate)`. Runs inside its own isolated venv over JSON lines (see [`engine/src/tts_takes_engine/host.py`](engine/src/tts_takes_engine/host.py)).
 
 ---
@@ -263,10 +266,15 @@ Every engine is a self-contained two-file folder (`engine.toml` + `adapter.py`),
 
 ### Model and engine safety
 
-- Install engines and open projects from sources you trust. Engine adapters run code with your user permissions. Their separate Python environments isolate package versions. They still have access to local files.
-- Studio checks SHA-256 for new Kokoro and Piper starter downloads. Qwen3-TTS catalog downloads use fixed revisions. Chatterbox checks all five managed files, including cached weights, before loading. Run `tts-takes doctor` to check a Chatterbox installation. If a checksum fails, preserve your files and restore the affected model from its trusted source.
-- An explicit Chatterbox `model_dir` or `TTS_TAKES_CHATTERBOX_DIR` selects your own trusted files outside catalog verification. Older recognized stock adapters use the current checks in memory. Locally modified adapters keep their own behavior.
-- Chatterbox 0.1.7 still depends on older packages with known security advisories. Use trusted audio and models. Keep the engine environment separate and avoid exposing it as a network service.
+- Install engines from sources you trust. Engine adapters run code with your user permissions. Their separate Python environments isolate package versions. They still have access to local files.
+- Engines run without internet, so a compromised package in an engine's environment cannot send your files anywhere. On macOS they run in the system sandbox. It blocks every network connection, including ports and DNS on this computer, except the engine's own socket, and it stops the engine from asking the system to open apps or addresses. On Linux (x86-64 and arm64, Docker included) a seccomp filter stops engine processes from opening any new socket and from tracing other programs. Windows has no such box yet. tts-takes downloads models itself, at the commit the engine's description pins, and checks every file against the hash Hugging Face lists for that commit. `tts-takes doctor` and Model Hub show whether each engine runs without internet. To give every engine internet, for example on a system where the box does not work, set `TTS_TAKES_ENGINE_INTERNET=1`. The box does not limit which files an engine reads or writes.
+- Studio checks SHA-256 for new Kokoro and Piper starter downloads. Hugging Face models (Chatterbox, Qwen3-TTS) are downloaded at a fixed commit, and every file is checked against Hugging Face's hash for it. Chatterbox also checks all five managed files against its own SHA-256 list before loading, including cached weights. Run `tts-takes doctor` to check a Chatterbox installation. If a checksum fails, preserve your files and restore the affected model from its trusted source.
+- `TTS_TAKES_CHATTERBOX_DIR`, set on your computer, selects your own trusted files outside catalog verification (a project file cannot). Older recognized stock adapters use the current checks in memory. Locally modified adapters keep their own behavior.
+- Catalog engines install from hash-locked files: every package at one version, every file checked against its SHA-256, wheels only, and nothing else left in the environment. `tts-takes engine update <name>` brings an older installation to its lock, and `tts-takes doctor` reports an environment that has drifted from it.
+- Chatterbox 0.1.7 and qwen-tts 0.1.1 pin older torch and transformers releases with known advisories. Their demo web UI (gradio) is left out of the environments. Each remaining advisory, and why it does not apply to synthesis from pinned weights, is listed in [`scripts/accepted-advisories.toml`](scripts/accepted-advisories.toml). Use trusted audio and models, and do not expose an engine environment as a network service.
+- Studio answers only the page it serves. Other sites cannot frame it, load its audio or post forms to it. Pages on other local ports cannot do so either. Request bodies are size-limited before they are read.
+- Studio answers only browsers signed in with its link (a new secret each start), so another account on the computer, or a container that reaches the port, gets nothing.
+- A project file carries text, settings and voice clips, never a program or a model folder: `python` and `model_dir` under `[engines.<name>]` are refused there and set on your computer instead (`TTS_TAKES_<ENGINE>_PYTHON`, `TTS_TAKES_<ENGINE>_DIR` or the models folder in Settings). Engines never import code from the folder you start tts-takes in.
 
 ### Voice use
 

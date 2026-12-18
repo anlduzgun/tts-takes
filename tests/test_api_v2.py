@@ -81,6 +81,28 @@ def test_only_the_studio_page_may_change_things(client, monkeypatch):
     assert tc.get('/api/fs/browse', headers=here).status_code == 200
 
 
+def test_outside_the_tests_testserver_is_no_local_name(tmp_path):
+    """conftest.py lets TestClient's "testserver" in, so only a fresh interpreter sees the studio as it ships."""
+    code = (
+        'from fastapi.testclient import TestClient\n'
+        'from tts_takes.api.app import LOCAL_HOSTS, create_app\n'
+        'print(sorted(LOCAL_HOSTS))\n'
+        'app = create_app(watch_external=False)\n'
+        'tc = TestClient(app)\n'
+        "here = {'Host': 'localhost:8765'}\n"
+        "print(tc.get('/api/projects').status_code, tc.get('/api/projects', headers=here).status_code)\n"
+        "link = '/api/session?token=' + app.state.access_token + '&next=/api/projects'\n"
+        'signed = tc.get(link, headers=here, follow_redirects=False)\n'
+        "cookie = {**here, 'Cookie': signed.headers['set-cookie'].split(';')[0]}\n"
+        "codes = [tc.get(p, headers=h).status_code for p, h in (('/api/projects', cookie), ('/healthz', here))]\n"
+        'print(signed.status_code, *codes)\n'
+    )
+    env = {**os.environ, 'TTS_TAKES_HOME': str(tmp_path), 'PYTHONPATH': os.pathsep.join([SRC, os.environ.get('PYTHONPATH', '')])}
+    out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, env=env, check=True).stdout.split('\n')
+    # as shipped: "testserver" is no local name, and nothing but /healthz answers without the studio's link
+    assert out[:3] == ["['127.0.0.1', '[::1]', 'localhost']", '403 401', '303 200 200']
+
+
 def test_https_studio_uses_request_scheme(client):
     tc, _ = client
     url = '/api/hub/providers/gemini-tts/consent'
@@ -425,3 +447,137 @@ def test_keychain_key_never_on_the_command_line(monkeypatch):
     # `security -i` exits with 0 even when it failed: only a key that reads back counts
     monkeypatch.setattr(secrets, '_keychain_get', lambda provider: None)
     assert not secrets._keychain_set('gemini-tts', key)
+
+
+def test_no_other_page_may_frame_or_load_the_studio(client):
+    from tts_takes.api.app import SECURITY_HEADERS
+
+    tc, tmp = client
+    for path in ('/', '/api/projects', '/api/nope'):  # the page, the API, a 404
+        r = tc.get(path)
+        assert {k: r.headers.get(k) for k in SECURITY_HEADERS} == SECURITY_HEADERS
+        assert "frame-ancestors 'none'" in r.headers['content-security-policy'] and r.headers['x-frame-options'] == 'DENY'
+        assert 'unsafe' not in r.headers['content-security-policy']
+    assert tc.get('/api/projects').headers['cache-control'] == 'no-store'
+    refused = tc.get('/api/projects', headers={'Host': 'evil.example'})
+    assert refused.status_code == 403 and refused.headers['x-frame-options'] == 'DENY'  # refusals carry them too
+    assert 'openapi' not in tc.get('/openapi.json').text  # no description of the API to read
+
+    def fetch(path, site, mode, dest, method='GET', **headers):
+        meta = {'Sec-Fetch-Site': site, 'Sec-Fetch-Mode': mode, 'Sec-Fetch-Dest': dest, **headers}
+        return tc.request(method, path, headers=meta, json={'parent': str(tmp), 'name': dest}).status_code
+
+    assert fetch('/', 'none', 'navigate', 'document') == 200  # the address typed in
+    assert fetch('/', 'cross-site', 'navigate', 'document') == 200  # a link from another site opens a tab
+    assert fetch('/api/projects', 'same-origin', 'cors', 'empty') == 200  # the studio's own page
+    assert fetch('/', 'cross-site', 'navigate', 'iframe') == 403  # framed by another site
+    assert fetch('/', 'same-site', 'navigate', 'iframe') == 403  # framed by another port on this computer
+    assert fetch('/api/projects', 'same-site', 'no-cors', 'audio') == 403  # <audio src> on another local page
+    assert fetch('/api/projects', 'cross-site', 'cors', 'empty') == 403
+    # a form another site posts here navigates too, but changes nothing
+    evil = {'Origin': 'https://evil.example'}
+    assert fetch('/api/fs/mkdir', 'cross-site', 'navigate', 'document', method='POST', **evil) == 403
+    assert fetch('/api/fs/mkdir', 'same-site', 'navigate', 'document', method='POST') == 403
+    assert not (tmp / 'document').exists()
+
+
+def test_a_request_body_is_bounded_before_it_is_read(client, monkeypatch):
+    """A body larger than its route accepts, or of no declared length, is refused before the server reads it; a
+    reference clip goes to disk as it arrives, and one that turns out too large leaves nothing behind."""
+    from tts_takes.api import routes_fs
+
+    tc, tmp = client
+    folder = tmp / 'proj'
+    pid = tc.post('/api/projects/create', json={'folder': str(folder), 'title': 'Limits', 'template': 'lab'}).json()['id']
+    up = f'/api/projects/{pid}/refs/upload'
+    clip = ('voice.wav', b'RIFF' + b'\0' * 2000, 'audio/wav')
+
+    huge = tc.post(up, files={'file': clip}, headers={'Content-Length': str(60 * 1024 * 1024)})
+    assert huge.status_code == 413 and '50 MB' in huge.json()['detail']
+    big_json = tc.post(
+        '/api/fs/mkdir', content=b'{"parent": "' + b'x' * (1024 * 1024) + b'"}', headers={'Content-Type': 'application/json'}
+    )
+    assert big_json.status_code == 413
+    chunked = tc.post('/api/fs/mkdir', content=iter([b'{"parent": "', str(tmp).encode(), b'", "name": "c"}']))
+    assert chunked.status_code == 411 and not (tmp / 'c').exists()
+    assert tc.post(up, files={'file': clip}).status_code == 200  # a clip of a sensible size
+
+    monkeypatch.setattr(routes_fs, 'MAX_REF_BYTES', 1000)  # a body that is larger than it said, cut off while saved
+    assert tc.post(up, files={'file': ('long.wav', b'\0' * 5000, 'audio/wav')}).status_code == 413
+    assert sorted(os.listdir(folder / 'refs')) == ['voice.wav']
+
+
+def test_every_changing_method_needs_the_studio_origin(client):
+    """PUT, PATCH and DELETE from another origin are refused like POST, also from a client that sends no Fetch
+    Metadata (an older browser), and change nothing."""
+    tc, tmp = client
+    folder = tmp / 'proj'
+    pid = tc.post('/api/projects/create', json={'folder': str(folder), 'title': 'Origins', 'template': 'lab'}).json()['id']
+    assert (
+        tc.post(f'/api/projects/{pid}/refs/upload', files={'file': ('v.wav', b'RIFF' + b'\0' * 64, 'audio/wav')}).status_code
+        == 200
+    )
+    evil = {'Origin': 'http://localhost:9999'}  # another program's page on this computer
+    for method, path in (
+        ('DELETE', f'/api/projects/{pid}/refs/v.wav'),
+        ('DELETE', f'/api/projects/{pid}'),
+        ('PATCH', '/api/preferences'),
+        ('PUT', '/api/preferences'),
+    ):
+        r = tc.request(method, path, headers=evil, json={'default_parent': str(tmp)})
+        assert r.status_code == 403 and 'cross-origin' in r.json()['error'], (method, path)
+    assert (folder / 'refs' / 'v.wav').exists()
+    assert pid in {p['id'] for p in tc.get('/api/projects').json()['projects']}
+
+
+def test_only_a_browser_signed_in_with_the_link_gets_in(client, monkeypatch):
+    """Another account on this computer, or a container that reaches the port, sends requests without the browser
+    checks: the studio's link (a new secret each start) is what they do not have."""
+    from tts_takes.api import access
+
+    monkeypatch.setattr(access, 'REQUIRED', True)
+    tc, tmp = client
+    token = tc.app.state.access_token
+    assert len(token) >= 40
+    no = tc.get('/', follow_redirects=False)
+    assert no.status_code == 401 and 'tts-takes listen' in no.text and no.headers['x-frame-options'] == 'DENY'
+    api = tc.get('/api/projects')
+    assert api.status_code == 401 and api.json()['tts_takes'] is True
+    assert tc.get('/healthz').json() == {'tts_takes': True}  # all a stranger learns
+    assert tc.post('/api/fs/mkdir', json={'parent': str(tmp), 'name': 'x'}).status_code == 401
+    assert not (tmp / 'x').exists()
+
+    assert tc.get('/api/session', params={'token': 'guess'}, follow_redirects=False).status_code == 401
+    assert tc.get('/api/session', params={'token': token[:-1]}, follow_redirects=False).status_code == 401
+    assert tc.post('/api/session', params={'token': token}).status_code == 401  # a link, never a form
+    signed = tc.get('/api/session', params={'token': token, 'next': '/projects/abc'}, follow_redirects=False)
+    assert signed.status_code == 303 and signed.headers['location'] == '/projects/abc'
+    cookie = signed.headers['set-cookie']
+    assert cookie.startswith(f'tts_takes_80={token};') and 'HttpOnly' in cookie and 'SameSite=strict' in cookie
+    for elsewhere in ('//evil.example/', 'https://evil.example/', '/\\evil.example', 'x'):  # only this site's paths
+        r = tc.get('/api/session', params={'token': token, 'next': elsewhere}, follow_redirects=False)
+        assert r.headers['location'] == '/', elsewhere
+
+    tc.cookies.clear()
+    mine = {'Cookie': f'tts_takes_80={token}'}
+    assert tc.get('/api/projects', headers=mine).status_code == 200
+    assert tc.get('/', headers=mine).status_code == 200
+    assert tc.get('/api/projects', headers={'Cookie': f'tts_takes_80={token}x'}).status_code == 401
+    other_port = {'Host': 'testserver:9999', 'Cookie': f'tts_takes_80={token}'}  # one cookie per studio
+    assert tc.get('/api/projects', headers=other_port).status_code == 401
+    assert create_app().state.access_token != token  # a new one each start
+
+
+def test_the_studio_forgets_its_link_when_it_stops(tmp_path, monkeypatch):
+    """serve_studio removes its token file in the server's own shutdown, which runs on Ctrl+C and on SIGTERM alike
+    (uvicorn then ends the process by that signal, past any `finally`)."""
+    from tts_takes.api import access
+
+    monkeypatch.setenv('TTS_TAKES_RUN', str(tmp_path / 'run'))
+    access.save_token(8901, 'old-secret')
+    done = []
+    with TestClient(
+        create_app(watch_external=False, on_shutdown=[lambda: access.forget_token(8901, 'old-secret'), lambda: done.append(1)])
+    ):
+        assert access.read_token(8901) == 'old-secret'
+    assert done and access.read_token(8901) is None

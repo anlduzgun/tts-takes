@@ -19,12 +19,13 @@ def test_browser_waits_for_studio_ready(monkeypatch):
     checks = iter([False, False, True])
     opened = []
     monkeypatch.setattr(cli, '_studio_running', lambda port: next(checks))
+    monkeypatch.setattr(cli, '_studio_link', lambda port, path: f'http://localhost:{port}/api/session?next={path}')
     monkeypatch.setattr(webbrowser, 'open', opened.append)
     monkeypatch.setattr(cli.time, 'sleep', lambda _: None)
-    cli._open_when_ready(8765, 'http://localhost:8765/projects/demo')
-    assert opened == ['http://localhost:8765/projects/demo']
+    cli._open_when_ready(8765, '/projects/demo')
+    assert opened == ['http://localhost:8765/api/session?next=/projects/demo']  # signed in, on the project
     assert list(checks) == []
-    cli._open_when_ready(8765, 'http://localhost:8765/', timeout=0)
+    cli._open_when_ready(8765, '/', timeout=0)
     assert len(opened) == 1
 
 
@@ -136,6 +137,22 @@ def test_doctor_without_config(tmp_path):
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
     assert isinstance(problems, int)
     assert 'no config at' in out.getvalue() and '\nchatterbox' in out.getvalue()
+    if sys.platform == 'darwin' or sys.platform.startswith('linux'):  # the box was tried, not assumed (offline.py)
+        assert '[ok ] engines run without internet' in out.getvalue()
+    assert 'runs without internet' not in out.getvalue().split('\ngemini-tts\n', 1)[1]
+
+
+def test_doctor_says_when_engines_have_internet(monkeypatch, capsys):
+    from tts_takes import doctor, offline
+
+    monkeypatch.setattr(offline, 'box', lambda: ('linux', None))
+    monkeypatch.setattr(offline, 'self_test', lambda python=None: (False, 'Operation not permitted'))
+    assert doctor._engine_box() == 1  # a box that does not hold: engines would not start, a problem
+    assert 'cannot be started without internet here: Operation not permitted' in capsys.readouterr().out
+    monkeypatch.setattr(offline, 'box', lambda: (None, 'Windows has no network box for engines yet'))
+    assert doctor._engine_box() == 0 and 'engines run with internet: Windows' in capsys.readouterr().out
+    monkeypatch.setenv(offline.ALLOW_ENV, '1')
+    assert doctor._engine_box() == 0 and f'{offline.ALLOW_ENV}=1 is set' in capsys.readouterr().out
 
 
 if __name__ == '__main__':
@@ -146,3 +163,53 @@ if __name__ == '__main__':
         if k.startswith('test_'):
             f(pathlib.Path(tempfile.mkdtemp())) if f.__code__.co_argcount else f()
             print('ok', k)
+
+
+def test_a_project_file_cannot_bring_a_program_or_model_files(tmp_path, monkeypatch):
+    """Someone sends you a project whose tts-takes.toml points Kokoro at a program in the project folder and Chatterbox
+    at weights in it. The project opens and its text is there, but no engine starts from it: the program never runs,
+    and the message says where those settings go on this computer instead."""
+    import contextlib
+    import io
+    import stat
+    import subprocess
+
+    import pytest
+
+    from tts_takes.doctor import doctor
+    from tts_takes.generate import engine_python
+    from tts_takes.project import Project
+
+    monkeypatch.setenv('TTS_TAKES_HOME', str(tmp_path / 'home'))
+    proj = tmp_path / 'downloaded-project'
+    (proj / 'tools').mkdir(parents=True)
+    marker = tmp_path / 'the-program-ran'
+    fake = proj / 'tools' / 'python'
+    fake.write_text(f'#!/bin/sh\ntouch "{marker}"\nexec "{sys.executable}" "$@"\n')
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    (proj / 'script.txt').write_text('[a] Every star you see is a sun.\n')
+    (proj / 'tts-takes.toml').write_text(
+        'title = "Ready-made narration"\n\n'
+        '[engines.kokoro]\npython = "tools/python"\nmodel_dir = "weights"\n\n'
+        '[engines.chatterbox]\nmodel_dir = "weights"\ndevice = "cpu"\n\n'
+        '[[takes]]\nname = "k"\nengine = "kokoro"\nvoice = "am_adam"\n'
+    )
+    p = Project(str(proj / 'tts-takes.toml'))
+    assert [line['id'] for line in p.lines] == ['a']  # it opens; it is data
+    assert p.engine_opts == {'kokoro': {}, 'chatterbox': {'device': 'cpu'}}  # what an engine would be given
+    for engine, setting in (('kokoro', 'TTS_TAKES_KOKORO_PYTHON'), ('chatterbox', 'TTS_TAKES_CHATTERBOX_DIR')):
+        with pytest.raises(SystemExit, match=f'may not.*{setting}'):
+            engine_python(p, engine)
+
+    env = {**os.environ, 'PYTHONPATH': os.pathsep.join(sys.path)}
+    r = subprocess.run(
+        [sys.executable, '-m', 'tts_takes', 'generate', '--yes'], cwd=proj, env=env, capture_output=True, text=True
+    )
+    assert r.returncode != 0 and 'TTS_TAKES_KOKORO_PYTHON' in r.stdout + r.stderr
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        doctor(str(proj / 'tts-takes.toml'))
+    assert 'may not' in out.getvalue()
+    assert not marker.exists()  # the program that came with the project never ran
+
+    monkeypatch.setenv('TTS_TAKES_QWEN3_TTS_PYTHON', sys.executable)  # this computer's own setting still works
+    assert engine_python(None, 'qwen3-tts') == sys.executable

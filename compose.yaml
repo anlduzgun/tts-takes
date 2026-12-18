@@ -16,7 +16,7 @@ services:
         source: ${TTS_PROJECTS_DIR:-${USERPROFILE:-.}/tts-takes-projects}
         target: /home/studio/Documents
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8765/', timeout=4).close()"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8765/healthz', timeout=4).close()"]
       interval: 15s
       start_period: 30s
       start_interval: 2s

@@ -23,6 +23,35 @@
 - Reference audio requests stay inside the project’s reference folder. Vault notes require Markdown, and
   local engine processes check ownership and permissions on their default socket directory.
 
+- Studio sends a strict Content-Security-Policy, refuses framing (`frame-ancestors 'none'`, `X-Frame-Options`), and
+  answers only its own page (Fetch Metadata): another site, or a page on another local port, cannot frame it, load
+  its audio or post a form to it. API responses are not cached, the OpenAPI description and the Server header are
+  gone, and request bodies are limited (1 MB; 50 MB for a reference clip) before they are read.
+- Catalog engines install from hash-locked, wheel-only lock files (`[runtime] lock`) with `uv pip sync`, for macOS
+  (Apple Silicon and Intel), Linux and Windows. Chatterbox and Qwen3-TTS no longer install gradio's web server.
+  `engine update` reinstalls the lock instead of upgrading; `doctor` reports drift. `scripts/update_locks.py` writes
+  and checks the locks (CI on every push); `scripts/audit_locks.py` audits all of them weekly, with accepted
+  advisories that expire. Dependabot now also covers the web app's npm packages, with a 7-day cooldown.
+- **Engines run without internet.** On macOS they run in the system sandbox, on Linux behind a seccomp filter. A
+  compromised package in an engine's environment can no longer send anything out, or ask the system to open an app
+  or address for it. tts-takes downloads models itself: Model Hub, and any model an engine asks for while it runs
+  (`tts_takes_engine.fetch`), only at the commit the engine's description pins. Every file is checked against the
+  hash Hugging Face lists for that commit. Files go to a hidden folder and move into place only when all of them are
+  there. Nothing from an engine's environment runs with internet, the Hugging Face token never reaches engines, and
+  `HF_ENDPOINT` is honoured. `tts-takes doctor` tests the box, and Model Hub shows each engine's status.
+  `[runtime] network = true` (for an engine of your own) or `TTS_TAKES_ENGINE_INTERNET=1` turns it off. Not on
+  Windows yet.
+- Studio opens only with its link: each start makes a new secret that `tts-takes listen` uses to sign the browser
+  in (an HttpOnly, SameSite=Strict cookie per port). Other accounts on the computer and containers that reach the
+  port get nothing but `/healthz`. With Docker the link is in `docker compose logs studio`.
+- **Project files can no longer set `python` or `model_dir`** under `[engines.<name>]`: a project someone sends you
+  could otherwise run its own program or load unchecked model files. The project still opens; starting the engine
+  says where the setting goes instead (`TTS_TAKES_<ENGINE>_PYTHON`, `TTS_TAKES_<ENGINE>_DIR`, or the models folder in
+  Settings). Engines, their checks and `python -m tts_takes` never import modules from the folder they start in.
+- Engine processes no longer inherit credentials recognised by name (keys, tokens, secrets, passwords, cloud and SSH
+  agent variables), only those their `engine.toml` declares under `[auth] env_vars`. **Custom engines** that read a
+  key from the environment must now declare it there.
+
 ## 0.5.0 — Audio Lab v2
 
 - **Platforms.** Tested on macOS and Linux. Windows support is in development.

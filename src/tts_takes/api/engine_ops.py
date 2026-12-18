@@ -23,7 +23,7 @@ import threading
 import time
 import zipfile
 
-from .. import engine_client, manage, models, secrets, specs
+from .. import engine_client, manage, models, offline, secrets, specs
 from ..generate import _load_builtin_engine, engine_python, list_voices, synth_single
 from .events import JobCancelled
 
@@ -204,6 +204,15 @@ def hf_ready_dir(spec, options=None):
     if hf_files_cached(repo, files, spec.models.get('revision')):
         return hf_hub_dir()
     return None
+
+
+def _internet(spec, builtin=False):
+    """{blocked, how}: whether a local engine's process runs without internet here (offline.py); None for cloud and
+    built-in engines, which run inside tts-takes and reach their service."""
+    if spec.provider_type == 'cloud' or builtin:
+        return None
+    blocked, how = offline.status(spec)
+    return {'blocked': blocked, 'how': how}
 
 
 def download_dir_for(spec, options=None):
@@ -524,6 +533,7 @@ def _hub_engines_static(project=None):
                 'about': s.about,
                 'languages': s.languages,
                 'license': s.license,
+                'internet': _internet(s, is_builtin),
                 'specs': s.specs,
                 'auth': s.auth,
                 'auth_status': auth_status,
@@ -608,6 +618,7 @@ def _run_cancellable(cmd, log, cancel_event=None, step_progress=None, on_line=No
         text=True,
         bufsize=1,
         env=engine_client.local_env() if env is None else env,
+        cwd=engine_client.run_dir(),  # private: Python never imports from the folder Studio was started in
     )
     lines = queue.Queue()
 
@@ -687,13 +698,8 @@ def _install_environment(source, log, cancel_event=None, lo=0.0, hi=40.0):
             at[0] = min(hi - 1, at[0] + span * 0.015)
             return at[0]
 
-        _run_cancellable(
-            [uv, 'pip', 'install', '--python', py, '-e', manage.engine_source(), *spec.runtime.get('packages', [])],
-            log,
-            cancel_event,
-            step_progress=at[0],
-            on_line=bump,
-        )
+        for cmd in manage.install_commands(uv, py, specs.read(target)):
+            _run_cancellable(cmd, log, cancel_event, step_progress=at[0], on_line=bump)
     except BaseException:
         if made_engine:
             shutil.rmtree(target, ignore_errors=True)
@@ -728,30 +734,12 @@ def parse_size(text):
     return int(float(m.group(1)) * {'': 1, 'K': 1e3, 'M': 1e6, 'G': 1e9, 'T': 1e12}[m.group(2).upper()])
 
 
-def hf_allow_patterns(spec):
-    """Which files of a Hugging Face model to download: the description's `allow_patterns`; with a pinned revision,
-    exactly the files it lists; otherwise None (the whole snapshot)."""
-    m = spec.models
-    if m.get('allow_patterns'):
-        return list(m['allow_patterns'])
-    if m.get('revision') and m.get('files') and not m.get('full_snapshot'):
-        return list(m['files'])
-    return None
-
-
-# run in the engine's own environment (huggingface_hub comes with its packages); arguments as JSON, never as code
-HF_DOWNLOAD_SCRIPT = """
-import json, sys
-from huggingface_hub import snapshot_download
-a = json.loads(sys.argv[1])
-path = snapshot_download(repo_id=a['repo'], revision=a['revision'], local_dir=a['dest'], allow_patterns=a['allow'])
-print('downloaded into ' + str(path))
-"""
+hf_allow_patterns = models.hf_allow_patterns  # which files of a Hugging Face model a download takes
 
 
 def _clean_hf_partial(dest):
-    """Remove what a stopped snapshot_download leaves in its folder: unfinished files (and their locks) under
-    .cache/huggingface, then whichever of those folders are empty."""
+    """Remove what a stopped snapshot_download (how earlier versions downloaded) left in a model's folder:
+    unfinished files (and their locks) under .cache/huggingface, then whichever of those folders are empty."""
     base = os.path.join(dest, '.cache', 'huggingface')
     for root, _dirs, files in os.walk(base, topdown=False):
         for f in files:
@@ -799,59 +787,42 @@ def _download_plain(spec, log, cancel_event=None, lo=0.0, hi=100.0, options=None
 
 
 def _download_hf(spec, log, cancel_event=None, lo=0.0, hi=100.0, options=None):
-    """Download an engine's Hugging Face model into the central store (or the folder the user named) with
-    snapshot_download, run in the engine's own environment, reporting the folder's size every second. Nothing is
-    downloaded if it is complete anywhere already (an earlier download in the Hugging Face cache is reused). Cancelled,
-    the unfinished files are removed. Returns (repo or 0 if nothing was downloaded, folder)."""
+    """Download an engine's Hugging Face model, at the commit its description pins, into the central store (or the
+    folder the user named): tts-takes downloads it itself, checking every file against the hash Hugging Face lists for
+    that commit (models.hf_download); nothing of the engine's own environment runs with internet. Nothing is downloaded
+    if it is complete anywhere already (an earlier download in the Hugging Face cache is reused). Cancelled, the
+    unfinished files are removed. Returns (repo or 0 if nothing was downloaded, folder)."""
     repo = spec.models['hf_repo']
     where = hf_ready_dir(spec, options)
     if where:
         log(f'{repo} is already downloaded ({where}).', progress=hi)
         return 0, where
+    revision = models.hf_revision(spec, repo)
+    if not revision:
+        raise SystemExit(f'{repo}: its description pins no commit to download; use a folder of your own instead')
     dest = spec.explicit_model_dir(options) or spec.hf_local_dir()
-    py = engine_python(None, spec.name)
-    expected = parse_size(spec.models.get('size'))
     made_dest = not os.path.exists(dest)
     os.makedirs(dest, exist_ok=True)
     log(f'Downloading {repo} ({spec.models.get("size") or "size unknown"}) into {dest}', progress=lo)
-    state = {'t': 0.0, 'mb': -1}
+    state = {'t': 0.0}
 
-    def tick():
+    def report(done, total):
         now = time.monotonic()
-        if now - state['t'] < 1.0:
+        if now - state['t'] < 1.0 and done != total:
             return
         state['t'] = now
-        n = dir_bytes(dest, fresh=True)
-        if int(n / 1e6) == state['mb']:
-            return
-        state['mb'] = int(n / 1e6)
-        if expected:
-            progress = min(hi - 1, lo + (hi - 1 - lo) * n / expected)
-            log(f'Downloading {repo}: {n / 1e6:.0f} / ~{expected / 1e6:.0f} MB', progress=progress)
-        else:
-            log(f'Downloading {repo}: {n / 1e6:.0f} MB')
+        progress = lo + (hi - 1 - lo) * done / total if total else lo
+        log(f'Downloading {repo}: {done / 1e6:.0f} / ~{total / 1e6:.0f} MB', progress=min(hi - 1, progress))
 
-    args = {'repo': repo, 'revision': spec.models.get('revision') or None, 'dest': dest, 'allow': hf_allow_patterns(spec)}
-    env = {
-        **engine_client.local_env(),
-        'HF_HUB_DISABLE_PROGRESS_BARS': '1',
-        'PYTHONUNBUFFERED': '1',
-    }  # our own progress, not tqdm's
     try:
-        _run_cancellable(
-            [py, '-c', HF_DOWNLOAD_SCRIPT, json.dumps(args)],
-            log,
-            cancel_event,
-            tick=tick,
-            env=env,
-            shown=[py, '-c', f'"snapshot_download({repo})"'],
-        )
-    except BaseException as e:
-        if isinstance(e, JobCancelled) or (cancel_event is not None and cancel_event.is_set()):
+        models.hf_download(repo, revision, dest, hf_allow_patterns(spec), on_progress=report, cancel_event=cancel_event)
+    except BaseException:
+        if cancel_event is not None and cancel_event.is_set():
             _clean_hf_partial(dest)
-        if made_dest:  # nothing kept: leave no empty folders behind
-            with contextlib.suppress(OSError):
-                os.rmdir(dest)
+        if made_dest:  # leave no empty folders behind (whole files stay: the next download keeps them)
+            for root, _dirs, _files in os.walk(dest, topdown=False):
+                with contextlib.suppress(OSError):
+                    os.rmdir(root)
             if os.path.dirname(dest) == spec.central_model_dir():
                 with contextlib.suppress(OSError):
                     os.rmdir(os.path.dirname(dest))
@@ -921,11 +892,8 @@ def update_engine_task(name, log):
     py = manage.venv_python(name)
     if not py:
         raise SystemExit(f'{name}: venv missing; reinstall the engine')
-    _run_stream(
-        [uv, 'pip', 'install', '--python', py, '--upgrade', '-e', manage.engine_source(), *spec.runtime.get('packages', [])],
-        log,
-        40,
-    )
+    for cmd in manage.install_commands(uv, py, spec, upgrade=True):
+        _run_stream(cmd, log, 40)
     log(f'{spec.title} updated.', progress=100)
     return {'engine': name}
 

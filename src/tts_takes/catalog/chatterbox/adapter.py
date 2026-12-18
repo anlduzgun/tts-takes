@@ -10,7 +10,7 @@ import gc
 import os
 
 import numpy as np
-from tts_takes_engine import Engine, ask, log
+from tts_takes_engine import Engine, ask, fetch, log
 
 
 def models_root():
@@ -54,14 +54,19 @@ class ChatterboxEngine(Engine):
 
     def _hf_weights(self, m, central):
         """A folder with the weights of the pinned revision: an earlier download in the Hugging Face cache (HF_HOME),
-        reused as it is; else a new download into the central model store, after asking."""
-        from huggingface_hub import hf_hub_download, snapshot_download, try_to_load_from_cache
+        reused as it is; else a new download into the central model store, after asking. In an engine process tts-takes
+        downloads it (this process has no internet); run by hand, this does."""
+        from huggingface_hub import try_to_load_from_cache
 
         repo, weights, rev = m['hf_repo'], m['files'], m.get('revision')
-        if all(isinstance(try_to_load_from_cache(repo, f, revision=rev), str) for f in weights):
-            # the weights of one fixed revision (from_pretrained would take whatever is newest)
-            paths = [hf_hub_download(repo, f, revision=rev) for f in weights]
+        paths = [try_to_load_from_cache(repo, f, revision=rev) for f in weights]
+        if all(isinstance(p, str) for p in paths):  # the weights of one fixed revision, from the cache on disk
             return os.path.dirname(paths[0])
+        folder = fetch(repo)
+        if folder:
+            return folder
+        from huggingface_hub import snapshot_download
+
         size = m.get('size', '')
         if not ask(
             f'Chatterbox needs its weights ({size}) from https://huggingface.co/{repo} '

@@ -13,6 +13,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import signal
 import socket
 import stat
@@ -21,7 +22,7 @@ import sys
 import tempfile
 import time
 
-from . import __version__
+from . import __version__, offline
 from .platform_io import exclusive_lock
 
 USE_STDIO = os.name == 'nt'
@@ -67,28 +68,56 @@ def idle_seconds():
 
 
 _LOCAL_ENGINES = {'chatterbox', 'piper', 'qwen3-tts', 'kokoro'}
-_PROVIDER_SECRETS = {
-    'GEMINI_API_KEY',
-    'GOOGLE_API_KEY',
-    'GOOGLE_APPLICATION_CREDENTIALS',
-    'ELEVENLABS_API_KEY',
-    'OPENAI_API_KEY',
-    'ANTHROPIC_API_KEY',
-    'AZURE_SPEECH_KEY',
-    'GITHUB_TOKEN',
-    'GH_TOKEN',
-}
+
+# Environment variables that hold credentials, recognised by their names: whatever holds a key, token, secret, password
+# or credentials, the cloud providers' own variables, and the SSH and GPG agents (which sign with your keys for anyone
+# who reaches them). Hugging Face's token too: tts-takes downloads models itself (models.py), engines never do.
+_SECRET_NAME = re.compile(r'API_?KEY|(^|_)KEYS?$|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|PRIVATE_?KEY|AUTH')
+_SECRET_PREFIXES = ('AWS_', 'AZURE_', 'GOOGLE_', 'GCLOUD_', 'GCP_', 'OPENAI_', 'ANTHROPIC_', 'ELEVENLABS_', 'GEMINI_')
+_SECRET_NAMES = {'SSH_AUTH_SOCK', 'GPG_AGENT_INFO', 'DATABASE_URL', 'KUBECONFIG', 'NETRC', 'DOCKER_CONFIG'}
+# What installing packages may need, kept for installs only: a private index's login, git+ssh through the SSH agent.
+_FOR_INSTALLS = ('UV_', 'PIP_', 'GIT_', 'SSH_AUTH_SOCK')
+
+
+def _is_secret(name):
+    n = name.upper()
+    return n in _SECRET_NAMES or n.startswith(_SECRET_PREFIXES) or bool(_SECRET_NAME.search(n))
 
 
 def local_env():
-    """Limit accidental credential inheritance. Keep HF, device, proxy and package index settings."""
-    return {k: v for k, v in os.environ.items() if k.upper() not in _PROVIDER_SECRETS}
-
-
-def _worker_env(name):
-    env = local_env() if name in _LOCAL_ENGINES else os.environ.copy()
-    env['TTS_TAKES_MODELS_DIR'] = _models_root()
+    """This environment without credentials (see _is_secret), for installing engines. Proxies, devices and the
+    settings and logins of package installs stay."""
+    env = {k: v for k, v in os.environ.items() if not _is_secret(k) or k.upper().startswith(_FOR_INSTALLS)}
+    env['PYTHONSAFEPATH'] = '1'  # Python looks for modules only where it was installed (see _worker_env)
     return env
+
+
+def _worker_env(name, spec=None):
+    """An engine process's environment: no credentials, but for the ones its engine.toml asks for by name (`[auth]
+    env_vars`, a cloud engine's API key). An engine of your own that reads a key from the environment declares it
+    there. Libraries are told there is no internet, as there is none in the box (offline.py)."""
+    declared = {v.upper() for v in ((spec.auth.get('env_vars') if spec is not None else None) or [])}
+    env = {k: v for k, v in os.environ.items() if k.upper() in declared or not _is_secret(k)}
+    env['TTS_TAKES_MODELS_DIR'] = _models_root()
+    # Python would otherwise look first in the folder it starts in (for `-m` and `-c`): in a project folder someone
+    # sent you, a numpy.py there would be run instead of numpy. Engines also start in the private run folder.
+    env['PYTHONSAFEPATH'] = '1'
+    return offline.env(env) if offline.wanted(spec) else env
+
+
+def run_in_engine(python, args, spec=None, **kw):
+    """Run `python *args` in an engine's environment (a check) as its engine runs: in the box without internet
+    (offline.py), without credentials, in the private run folder. Returns the CompletedProcess, output as text."""
+    name = getattr(spec, 'name', '')
+    return subprocess.run(
+        offline.command([python, *args], spec),
+        env=_worker_env(name, spec),
+        cwd=run_dir(),
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        **kw,
+    )
 
 
 def _config(spec, options):
@@ -135,8 +164,8 @@ def _tail(path, n=20):
 
 
 class Connection:
-    def __init__(self, sock_path, log_path, name):
-        self.name, self.log_path = name, log_path
+    def __init__(self, sock_path, log_path, name, fetch=None):
+        self.name, self.log_path, self.fetch = name, log_path, fetch
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.connect(sock_path)
         self.r = self.sock.makefile('r', encoding='utf-8')
@@ -170,6 +199,8 @@ class Connection:
                 (on_log or (lambda m: None))(msg['message'])
             elif msg.get('event') == 'ask':
                 self._send({'id': rid, 'answer': bool(on_ask(msg['question']) if on_ask else False)})
+            elif msg.get('event') == 'fetch':  # the engine has no internet: tts-takes downloads the model it needs
+                self._send({'id': rid, **self._fetch(str(msg.get('repo')), on_ask, on_log)})
             elif 'ok' in msg:
                 if msg['ok']:
                     return msg['result']
@@ -181,20 +212,32 @@ class Connection:
             + (f'; the end of its log ({self.log_path}):\n{_tail(self.log_path)}' if _tail(self.log_path) else '')
         )
 
+    def _fetch(self, repo, on_ask, on_log):
+        """Download a model an engine asked for (models.fetch_for_engine); the reply to its 'fetch' event."""
+        if self.fetch is None:
+            return {'answer': None, 'error': f'{self.name}: {repo} is not downloaded, and nothing downloads it here'}
+        try:
+            return {'answer': self.fetch(repo, on_ask or (lambda q: False), on_log or (lambda m: None))}
+        except SystemExit as e:
+            return {'answer': None, 'error': str(e.code)}
+        except Exception as e:  # a download that failed: the engine reports it as its own refusal
+            return {'answer': None, 'error': f'{repo}: download failed ({type(e).__name__}: {e})'}
+
 
 class StdioConnection(Connection):
     """One private process for a batch on platforms without Unix sockets."""
 
-    def __init__(self, python, config, log_path, name):
-        self.name, self.log_path, self.n = name, log_path, 0
+    def __init__(self, python, config, log_path, name, spec=None, fetch=None):
+        self.name, self.log_path, self.n, self.fetch = name, log_path, 0, fetch
         with open(log_path, 'w') as log:
             self.proc = subprocess.Popen(
-                [python, '-m', 'tts_takes_engine', 'stdio', json.dumps(config, default=str)],
+                offline.command([python, '-m', 'tts_takes_engine', 'stdio', json.dumps(config, default=str)], spec),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=log,
                 encoding='utf-8',
-                env={**_worker_env(name), 'PYTHONIOENCODING': 'utf-8'},
+                env={**_worker_env(name, spec), 'PYTHONIOENCODING': 'utf-8'},
+                cwd=os.path.dirname(log_path),  # the private run folder, never the project's (see _worker_env)
             )
         self.r, self.w = self.proc.stdout, self.proc.stdin
 
@@ -214,7 +257,7 @@ class Engine:
     """One engine process, started if it is not running. Use connect() for a connection to it."""
 
     def __init__(self, name, spec, python, options=None):
-        self.name, self.spec, self.python = name, spec, python
+        self.name, self.spec, self.python, self.options = name, spec, python, dict(options or {})
         self.config = _config(spec, options)
         base = f'{"".join(c if c.isalnum() else "-" for c in name)[:40]}-{_key(python, self.config)}'
         d = run_dir()
@@ -223,30 +266,28 @@ class Engine:
         if not USE_STDIO and len(os.fsencode(self.sock_path)) > 100:
             raise SystemExit(f'the folder for engine sockets is too deep ({d}); set TTS_TAKES_RUN to a short path')
 
+    def _fetch(self, repo, ask, log):
+        from .models import fetch_for_engine
+
+        return fetch_for_engine(self.spec, repo, ask, log, self.options)
+
     def _try(self):
         try:
-            return Connection(self.sock_path, self.log_path, self.name)
+            return Connection(self.sock_path, self.log_path, self.name, self._fetch)
         except (FileNotFoundError, ConnectionRefusedError):
             return None
 
     def _spawn(self):
         with open(self.log_path, 'w') as log:
+            cmd = [self.python, '-m', 'tts_takes_engine', 'serve', self.sock_path, json.dumps(self.config, default=str)]
             proc = subprocess.Popen(
-                [
-                    self.python,
-                    '-m',
-                    'tts_takes_engine',
-                    'serve',
-                    self.sock_path,
-                    json.dumps(self.config, default=str),
-                    '--idle',
-                    str(idle_seconds()),
-                ],
+                offline.command([*cmd, '--idle', str(idle_seconds())], self.spec),  # no internet: see offline.py
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,  # outlives this command, so the next one finds the model loaded
-                env=_worker_env(self.name),
+                env=_worker_env(self.name, self.spec),
+                cwd=os.path.dirname(self.sock_path),  # the private run folder, never the project's (see _worker_env)
             )
         _reap()
         _children.append(proc)
@@ -265,7 +306,7 @@ class Engine:
 
     def connect(self):
         if USE_STDIO:
-            return StdioConnection(self.python, self.config, self.log_path, self.name)
+            return StdioConnection(self.python, self.config, self.log_path, self.name, self.spec, self._fetch)
         c = self._try()
         if c:
             return c

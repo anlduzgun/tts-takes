@@ -2,6 +2,7 @@
 
 import json
 import os
+import stat
 import sys
 import webbrowser
 
@@ -122,16 +123,30 @@ def test_old_bookmarks_open_the_same_project_in_studio(home):
 
 @pytest.mark.parametrize('flags', [[], ['--legacy']])
 def test_listen_starts_only_studio_and_reuses_it(home, monkeypatch, flags):
+    from tts_takes.api import access
+
+    monkeypatch.setenv('TTS_TAKES_RUN', str(home / 'run'))
     config = make(home / 'a', 'A')
     starts, opened = [], []
-    monkeypatch.setattr(studio, 'serve_studio', lambda path, port: starts.append((path, port)))
+
+    def serve(path, port):
+        starts.append((path, port))
+        access.save_token(port, 'the-token')  # as serve_studio does, for the next `listen` to find
+
+    monkeypatch.setattr(studio, 'serve_studio', serve)
     monkeypatch.setattr(webbrowser, 'open', opened.append)
     monkeypatch.setattr(cli, '_studio_running', lambda port: bool(starts))
     args = ['listen', config, '--port', '8943', *flags]
     cli.main([*args, '--no-browser'])
     assert starts == [(config, 8943)] and not opened
-    cli.main(args)
-    assert len(starts) == 1 and opened == [f'http://localhost:8943/projects/{projects.pid(config)}']
+    cli.main(args)  # already running: opened again, signed in, on the project
+    pid = projects.pid(config)
+    assert len(starts) == 1 and opened == [f'http://localhost:8943/api/session?token=the-token&next=%2Fprojects%2F{pid}']
+    assert stat.S_IMODE(os.stat(access.token_file(8943)).st_mode) == 0o600
+    os.remove(access.token_file(8943))  # a studio this account did not start: no link to open, and no second one
+    with pytest.raises(SystemExit, match='not one this account started'):
+        cli.main(args)
+    assert len(starts) == 1
 
 
 def test_studio_probe_recognizes_only_studio(monkeypatch):
@@ -139,7 +154,7 @@ def test_studio_probe_recognizes_only_studio(monkeypatch):
     import urllib.request
 
     def probe(url, timeout):
-        assert url == 'http://127.0.0.1:8943/api/projects' and timeout > 0
+        assert url == 'http://127.0.0.1:8943/healthz' and timeout > 0
         return io.BytesIO(next(replies))
 
     replies = iter([b'not JSON', b'[]', b'{"tts_takes":false}', b'{"tts_takes":true}'])

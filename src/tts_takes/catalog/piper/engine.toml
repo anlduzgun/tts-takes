@@ -33,10 +33,11 @@ reference_from = false
 kind = "python"
 python = "3.11"
 packages = ["piper-tts>=1.2.0"]   # the adapter speaks both the 1.2 and the 1.3+ API
+lock = "requirements.lock"   # exact versions with SHA-256 of every file, for every platform: python scripts/update_locks.py
 module = "piper"
 
 [models]
-dir_env = "TTS_TAKES_PIPER_DIR"             # or `model_dir` under [engines.piper]: a folder with the voice files
+dir_env = "TTS_TAKES_PIPER_DIR"             # set on your computer: a folder with the voice files (a project file cannot)
 default_dir = "~/.tts-takes/models/piper"   # the central model store (TTS_TAKES_MODELS_DIR or Settings → Model Storage)
 
 # The starter voices: one .onnx model and its .onnx.json config each, from rhasspy/piper-voices on Hugging Face.
@@ -104,3 +105,6 @@ help = "Seconds of silence between sentences inside the line."
 
 [ui]
 order = ["voice", "speed", "sentence_silence", "noise_scale", "noise_w"]
+
+[platforms.intel_mac.runtime]
+lock = "requirements-intel-mac.lock"   # Intel Macs: onnxruntime stopped building wheels for them, so older versions

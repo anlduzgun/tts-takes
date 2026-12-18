@@ -2,7 +2,9 @@
 
 import argparse
 import json
+import re
 import subprocess
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -19,14 +21,22 @@ def check(port, container, projects, verify, audio):
     base = f'http://127.0.0.1:{port}'
     title = 'Studio QA [01]'
     note = 'İstanbul · 音声 🎧'
+    try:  # without the link the studio answers nothing but its health check
+        urllib.request.urlopen(base + '/api/projects', timeout=10)
+        raise AssertionError('the studio answered without its link')
+    except urllib.error.HTTPError as e:
+        assert e.code == 401
+    logs = subprocess.run(['docker', 'logs', container], capture_output=True, text=True, check=True)
+    token = re.findall(r'token=([A-Za-z0-9_-]{40,})', logs.stdout + logs.stderr)[-1]  # this start's link
+    cookie = {'Cookie': f'tts_takes_{port}={token}'}
 
     def api(path, payload=None):
         data = None if payload is None else json.dumps(payload).encode()
-        req = urllib.request.Request(base + '/api/' + path, data, {'Content-Type': 'application/json'})
+        req = urllib.request.Request(base + '/api/' + path, data, {'Content-Type': 'application/json', **cookie})
         with urllib.request.urlopen(req, timeout=30) as response:
             return json.load(response)
 
-    with urllib.request.urlopen(base, timeout=10) as response:
+    with urllib.request.urlopen(urllib.request.Request(base, headers=cookie), timeout=10) as response:
         assert b'/assets/' in response.read()
     cmd = ['docker', 'exec', '-i', container, 'tts-takes', 'mcp']
     config = api('agents/config')

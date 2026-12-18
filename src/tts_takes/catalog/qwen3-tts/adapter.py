@@ -17,7 +17,7 @@ import platform
 import sys
 
 import numpy as np
-from tts_takes_engine import Engine, ask, log
+from tts_takes_engine import Engine, ask, fetch, log
 
 DEFAULT_MLX_REPO = 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit'
 DEFAULT_TORCH_REPO = 'Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice'
@@ -164,13 +164,21 @@ class Qwen3TTSEngine(Engine):
         cached = None if self._named_dir() else self._hf_cached(repo, revision)
         if cached:
             return cached
+        if not interactive:
+            raise SystemExit(
+                f'Qwen3-TTS model {repo} is not in {d}; nothing downloaded. '
+                'Download it in Model Hub → Download & Install, or answer yes when asked.'
+            )
+        folder = fetch(repo)  # in an engine process (no internet): tts-takes asks and downloads; run by hand: None
+        if folder:
+            return folder
         size = f' ({m["size"]})' if m.get('size') and repo == m.get('hf_repo') else ''
         licence = (self.spec or {}).get('license') or 'see the model card'
         question = (
             f'Qwen3-TTS needs the model {repo}{size} from https://huggingface.co/{repo} (licence: {licence}). '
             f'It goes into {d}. Download?'
         )
-        if not interactive or not ask(question):
+        if not ask(question):
             raise SystemExit(
                 f'Qwen3-TTS model {repo} is not in {d}; nothing downloaded. '
                 'Download it in Model Hub → Download & Install, or answer yes when asked.'

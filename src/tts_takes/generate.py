@@ -29,13 +29,16 @@ def ref_file(project, ref):
 
 
 def engine_python(project, engine):
-    """Which Python runs an engine: the config's `python`, then $TTS_TAKES_<ENGINE>_PYTHON, then the environment
-    `tts-takes engine add` made (~/.tts-takes/engines/<engine>/venv), then this Python if it has the engine installed.
-    `project` may be None (`doctor` without a config): then only the environment variable and the lookup apply."""
-    opts = project.engine_opts.get(engine, {}) if project else {}
-    py = opts.get('python') or os.environ.get(f'TTS_TAKES_{engine.upper()}_PYTHON')
+    """Which Python runs an engine: $TTS_TAKES_<ENGINE>_PYTHON (set on this computer, never in a project file: see
+    project.MACHINE_ONLY), then the environment `tts-takes engine add` made (~/.tts-takes/engines/<engine>/venv), then
+    this Python if it has the engine installed. `project` may be None (`doctor` without a config)."""
+    from .project import env_name
+
+    if project is not None:
+        project.check_engine_opts(engine)  # a project file never names the program that runs an engine
+    py = os.environ.get(f'TTS_TAKES_{env_name(engine)}_PYTHON') or os.environ.get(f'TTS_TAKES_{engine.upper()}_PYTHON')
     if py:
-        py = project.path(py) if project else os.path.abspath(os.path.expanduser(py))
+        py = os.path.abspath(os.path.expanduser(py))
         if not os.path.exists(py):
             raise SystemExit(f'{engine}: no Python at {py}')
         return py
@@ -48,8 +51,8 @@ def engine_python(project, engine):
     if mod is None or importlib.util.find_spec(mod):
         return sys.executable
     raise SystemExit(
-        f'{engine} is not installed. Add it with `tts-takes engine add {engine}`, or set `python` under '
-        f'[engines.{engine}] in the config.'
+        f'{engine} is not installed. Add it with `tts-takes engine add {engine}`, or point '
+        f'TTS_TAKES_{env_name(engine)}_PYTHON at a Python that has it.'
     )
 
 

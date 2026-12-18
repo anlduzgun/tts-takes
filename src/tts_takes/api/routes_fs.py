@@ -1,5 +1,6 @@
 """Local audio streaming, reference voice uploads, folder browsing and desktop file manager integration."""
 
+import contextlib
 import mimetypes
 import os
 import re
@@ -139,6 +140,9 @@ def stream_audition(filename: str, request: Request):
     return _stream_file_range(full, request)
 
 
+MAX_REF_BYTES = 50 * 1024 * 1024  # a reference clip; app.py refuses a larger request before reading it
+
+
 @router.post('/api/projects/{pid}/refs/upload')
 async def upload_ref(pid: str, file: Annotated[UploadFile, File()]):
     p = _load_project(pid)
@@ -157,11 +161,19 @@ async def upload_ref(pid: str, file: Annotated[UploadFile, File()]):
         name = f'{clean_stem}-{k}{ext}'
         dst = os.path.join(refs_dir, name)
         k += 1
-    data = await file.read()
-    if len(data) > 50 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail='reference clip exceeds 50 MB limit')
-    with open(dst, 'wb') as f:
-        f.write(data)
+    size = 0
+    with open(dst, 'xb') as f:  # never over a clip that appeared meanwhile
+        try:
+            while chunk := await file.read(1024 * 1024):  # to disk as it comes, never whole in memory
+                size += len(chunk)
+                if size > MAX_REF_BYTES:
+                    raise HTTPException(status_code=413, detail='reference clip exceeds 50 MB limit')
+                f.write(chunk)
+        except BaseException:
+            f.close()
+            with contextlib.suppress(OSError):
+                os.remove(dst)
+            raise
     rel = f'refs/{name}'
     return {'ok': True, 'name': name, 'rel': rel, 'url': f'/api/projects/{pid}/audio/{rel}'}
 

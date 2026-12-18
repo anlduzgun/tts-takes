@@ -35,9 +35,11 @@ module = "chatterbox"   # importable once the packages are installed (how `docto
 # The versions tts-takes was tested with: a new release (or new weights) could change the voice or break the adapter.
 # To try newer ones, change them in your copy (~/.tts-takes/engines/chatterbox/engine.toml) and run `engine update`.
 packages = ["chatterbox-tts==0.1.7", "setuptools<81"]   # setuptools<81: the Perth watermarker needs pkg_resources
+lock = "requirements.lock"   # exact versions with SHA-256 of every file, for every platform: python scripts/update_locks.py
+lock_excludes = ["gradio"]   # the web UI of its demo, a web server with its own advisories; chatterbox never imports it
 
 [models]
-dir_env = "TTS_TAKES_CHATTERBOX_DIR"     # or `model_dir` under [engines.chatterbox]: a folder with the weight files
+dir_env = "TTS_TAKES_CHATTERBOX_DIR"     # set on your computer: a folder with the weight files (a project file cannot)
 hf_repo = "ResembleAI/chatterbox"        # otherwise: ~/.tts-takes/models/chatterbox/ResembleAI--chatterbox (an older download in the HF cache is reused)
 revision = "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"   # the weights as tested; a fixed commit never changes
 size = "about 3 GB"

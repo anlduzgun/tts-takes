@@ -28,4 +28,4 @@ ENV HOME=/home/studio
 USER studio
 RUN mkdir -p /home/studio/Documents /home/studio/.cache /home/studio/.tts-takes
 EXPOSE 8765
-CMD ["python", "-m", "uvicorn", "tts_takes.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8765", "--no-access-log"]
+CMD ["python", "-m", "uvicorn", "tts_takes.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8765", "--no-access-log", "--no-server-header"]

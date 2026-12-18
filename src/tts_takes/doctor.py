@@ -9,10 +9,11 @@ import subprocess
 import sys
 import tempfile
 
-from .engine_client import local_env
+from . import offline
+from .engine_client import local_env, run_dir, run_in_engine
 from .generate import list_voices
 from .manage import venv_python
-from .specs import catalog_folder, find, known
+from .specs import catalog_folder, find, known, read
 
 OK, NO, WARN = 'ok ', 'NO ', ' ! '
 
@@ -47,9 +48,9 @@ def _models(spec, opts, py, project):
             return 1
         _line(WARN, f'model files not downloaded yet ({", ".join(missing)})', LATER)
         return 0
-    r = subprocess.run(
+    r = run_in_engine(
+        py,
         [
-            py,
             '-c',
             'import sys, json, os; from huggingface_hub import try_to_load_from_cache as t;'
             'paths = [t(sys.argv[1], f, revision=sys.argv[3] or None) for f in json.loads(sys.argv[2])];'
@@ -58,14 +59,40 @@ def _models(spec, opts, py, project):
             json.dumps(files),
             m.get('revision') or '',
         ],
-        capture_output=True,
-        env=local_env(),
-        text=True,
+        spec,
     )
     if r.returncode == 0 and r.stdout.strip():
         return _check_snapshot(r.stdout.strip(), m)
     _line(WARN, 'model files not downloaded yet' + (f' ({m["size"]})' if m.get('size') else ''), LATER)
     return 0
+
+
+def _packages(spec, py, name):
+    """Whether an added engine's environment holds exactly what its lock names (no network: uv compares offline)."""
+    from . import manage
+
+    if not spec.runtime.get('lock'):
+        catalog = catalog_folder(name)
+        if catalog and read(catalog).runtime.get('lock'):
+            _line(WARN, 'added before its packages were locked: their versions are not pinned', f'tts-takes engine update {name}')
+        return
+    try:
+        cmd = [manage._uv(), 'pip', 'sync', '--dry-run', '--offline', '--python', py, '--require-hashes',
+               '--only-binary', ':all:', manage.lock_file(spec)]  # fmt: skip
+    except SystemExit as e:
+        _line(WARN, f'cannot compare its packages with its lock: {e}')
+        return
+    r = subprocess.run(cmd, capture_output=True, text=True, env=local_env(), cwd=run_dir())
+    out = r.stdout + r.stderr
+    if r.returncode:
+        _line(WARN, 'cannot compare its packages with its lock offline', f'tts-takes engine update {name}')
+        return
+    drift = [ln.strip() for ln in out.splitlines() if ln.startswith((' - ', ' + ')) and 'tts-takes-engine' not in ln]
+    if drift:
+        _line(WARN, 'its packages differ from its lock: ' + ', '.join(drift[:6]) + (' ...' if len(drift) > 6 else ''),
+              f'tts-takes engine update {name}')  # fmt: skip
+    else:
+        _line(OK, 'packages exactly as its lock names them')
 
 
 def _check_snapshot(folder, models):
@@ -80,12 +107,31 @@ def _check_snapshot(folder, models):
     return 0
 
 
+def _engine_box():
+    """Check that engines run without internet here (offline.py). Returns 1 if the box is broken (engines would not
+    start), 0 otherwise; a system without one, or with it turned off, is a warning."""
+    if os.environ.get(offline.ALLOW_ENV) == '1':
+        _line(WARN, f'engines run with internet ({offline.ALLOW_ENV}=1 is set)', f'unset {offline.ALLOW_ENV} to box them')
+        return 0
+    kind, why = offline.box()
+    if not kind:
+        _line(WARN, f'engines run with internet: {why}')
+        return 0
+    ok, how = offline.self_test()
+    if ok:
+        _line(OK, f'engines run without internet ({how})')
+        return 0
+    _line(NO, f'engines cannot be started without internet here: {how}', f'tell us; meanwhile {offline.ALLOW_ENV}=1')
+    return 1
+
+
 def doctor(config_path):
     from .generate import engine_python
     from .project import Project
 
     problems = 0
     print('tts-takes', sys.modules['tts_takes'].__version__, 'on Python', sys.version.split()[0])
+    problems += _engine_box()
     project = None
     if os.path.exists(config_path):
         try:
@@ -105,15 +151,11 @@ def doctor(config_path):
             py = engine_python(project, name)  # also without a config: the lookup does not need one
         except SystemExit as e:
             problems += 1
-            _line(NO, str(e), f'tts-takes engine add {name}' if catalog_folder(name) else '')
+            moved = project is not None and name in project.refused_opts  # the message says where it goes instead
+            _line(NO, str(e), f'tts-takes engine add {name}' if catalog_folder(name) and not moved else '')
             continue
         module = spec.runtime.get('module') or spec.adapter.partition(':')[0]
-        r = subprocess.run(
-            [py, '-c', 'import importlib, sys; importlib.import_module(sys.argv[1])', module],
-            capture_output=True,
-            env=local_env(),
-            text=True,
-        )
+        r = run_in_engine(py, ['-c', 'import importlib, sys; importlib.import_module(sys.argv[1])', module], spec)
         if r.returncode == 0:
             added = py == venv_python(name)
             _line(OK, 'added (' + os.path.dirname(os.path.dirname(os.path.dirname(py))) + ')' if added else f'installed in {py}')
@@ -124,12 +166,18 @@ def doctor(config_path):
             fix = f'tts-takes engine update {name}' if py == venv_python(name) else f'tts-takes engine add {name}'
             _line(NO, f'not importable in {py}', fix)
             continue
+        if spec.provider_type != 'cloud' and spec.runtime.get('kind') != 'builtin':
+            boxed, how = offline.status(spec)
+            if boxed:
+                _line(OK, f'runs without internet ({how})')
+            else:
+                _line(WARN, f'runs with internet: {how}')
+        if py == venv_python(name):
+            _packages(spec, py, name)
         opts = project.engine_opts.get(name, {}) if project else {}
         problems += _models(spec, opts, py, project)
         if name == 'chatterbox':
-            r = subprocess.run(
-                [py, '-c', 'import perth; perth.PerthImplicitWatermarker()'], capture_output=True, env=local_env(), text=True
-            )
+            r = run_in_engine(py, ['-c', 'import perth; perth.PerthImplicitWatermarker()'], spec)
             if r.returncode == 0:
                 _line(OK, 'watermarker loads')
             else:

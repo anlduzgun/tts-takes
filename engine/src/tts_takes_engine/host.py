@@ -1,6 +1,6 @@
 """The engine process: loads one engine's adapter and answers requests in JSON lines.
 
-    python -m tts_takes_engine serve SOCKET CONFIG_JSON [--idle SECONDS]
+    python -m tts_takes_engine serve SOCKET CONFIG_JSON [--idle SECONDS] [--fd LISTENING_SOCKET_FD]
     python -m tts_takes_engine stdio CONFIG_JSON
 
 CONFIG_JSON is {"adapter": "module:Class", "folder": "/the/engine/folder", "options": {...}, "spec": {...engine.toml...}}.
@@ -21,6 +21,10 @@ While answering, the engine may send events with the same id:
 
     {"id": 1, "event": "log", "message": "downloading kokoro-v1.0.onnx"}
     {"id": 1, "event": "ask", "question": "... Download?"}      -> the caller replies {"id": 1, "answer": true}
+    {"id": 1, "event": "fetch", "repo": "owner/model"}          -> {"id": 1, "answer": "/its/folder"}
+                                                                   or {"id": 1, "answer": null, "error": "why not"}
+
+The engine process has no internet (see tts_takes/offline.py): a model it needs is downloaded by the caller ("fetch").
 
 and then exactly one reply:
 
@@ -106,17 +110,28 @@ class Host:
             if 'answer' in req:  # an answer nobody is waiting for (the question was already given up on)
                 continue
 
-            def asker(question, rid=rid):
-                send({'id': rid, 'event': 'ask', 'question': question})
+            def exchange(event, rid=rid):
+                """Send an event and wait for the caller's reply to it: {'answer': ..., 'error': ...}."""
+                send({'id': rid, **event})
                 for reply in rfile:
                     if reply.strip():
                         r = json.loads(reply)
                         if r.get('id') == rid and 'answer' in r:
-                            return bool(r['answer'])
-                return False
+                            return r
+                return {'answer': None, 'error': 'the caller went away'}
+
+            def asker(question):
+                return bool(exchange({'event': 'ask', 'question': question}).get('answer'))
+
+            def fetcher(repo):
+                r = exchange({'event': 'fetch', 'repo': str(repo)})
+                if not isinstance(r.get('answer'), str):
+                    raise SystemExit(r.get('error') or f'{repo} is not downloaded')
+                return r['answer']
 
             with self.lock:
-                te._asker, te._logger = asker, (lambda m, rid=rid: send({'id': rid, 'event': 'log', 'message': str(m)}))
+                te._asker, te._fetcher = asker, fetcher
+                te._logger = lambda m, rid=rid: send({'id': rid, 'event': 'log', 'message': str(m)})
                 try:
                     msg = {'id': rid, 'ok': True, 'result': self.answer(req)}
                 except SystemExit as e:
@@ -128,7 +143,7 @@ class Host:
                     if isinstance(e, KeyboardInterrupt):
                         raise
                 finally:
-                    te._asker = te._logger = None
+                    te._asker = te._logger = te._fetcher = None
                     self.served += 1
             send(msg)
         return False
@@ -146,17 +161,21 @@ def _sender(wfile):
     return send
 
 
-def serve(sock_path, host, idle=600.0, first_wait=60.0):
-    """Listen on a Unix socket until idle (see the module docstring)."""
-    if os.path.exists(sock_path):
-        os.unlink(sock_path)
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    old = os.umask(0o177)  # only this user may connect
-    try:
-        srv.bind(sock_path)
-    finally:
-        os.umask(old)
-    srv.listen(16)
+def serve(sock_path, host, idle=600.0, first_wait=60.0, fd=None):
+    """Listen on a Unix socket until idle (see the module docstring). With `fd`, on the socket already listening there
+    (made before the process lost the right to make sockets; see tts_takes/offline.py)."""
+    if fd is not None:
+        srv = socket.socket(fileno=fd)
+    else:
+        if os.path.exists(sock_path):
+            os.unlink(sock_path)
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        old = os.umask(0o177)  # only this user may connect
+        try:
+            srv.bind(sock_path)
+        finally:
+            os.umask(old)
+        srv.listen(16)
     srv.settimeout(0.5)
     state = {'active': 0, 'last': time.time(), 'stop': False, 'any': False}
     lock = threading.Lock()
@@ -210,7 +229,8 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if len(argv) >= 3 and argv[0] == 'serve':
         idle = float(argv[argv.index('--idle') + 1]) if '--idle' in argv else 600.0
-        serve(argv[1], Host(json.loads(argv[2])), idle=idle)
+        fd = int(argv[argv.index('--fd') + 1]) if '--fd' in argv else None
+        serve(argv[1], Host(json.loads(argv[2])), idle=idle, fd=fd)
     elif len(argv) >= 2 and argv[0] == 'stdio':
         stdio(json.loads(argv[1]))
     else:
